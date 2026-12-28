@@ -1,0 +1,1354 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#b3121f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Terminale">
+<!-- Adattamento italiano di crazytheman/monopoly-banking-terminal, con il permesso dell’autore (uso personale) -->
+<title>Banca Monopoli</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700;800&family=Pixelify+Sans:wght@400;600&family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700&display=swap">
+<script>/* view before first paint: "a" = terminal, "b" = board */
+try{ document.documentElement.dataset.view = JSON.parse(localStorage.getItem('mub2:view')) || 'a'; }catch(e){ document.documentElement.dataset.view = 'a'; }</script>
+<style>
+/* Two views of the same controls.
+   A "Terminale": the red card-reader unit on the left; players and the board (by sides) on the right.
+   B "Tabellone": the board around the edge of the screen with the terminal in its middle; players on the right.
+   Both fit one iPad screen in landscape without scrolling; on a phone everything stacks. */
+:root{
+  --c-brown:#8a5a33; --c-lblue:#8fcbea; --c-pink:#e0399a; --c-orange:#f08a1c; --c-red:#e0242f; --c-yellow:#f5d90a; --c-green:#22a85c; --c-dblue:#2f5fe0;
+  --p0:#f7f5ef; --p1:#f08a1c; --p2:#aab5c3; --p3:#e0242f; --p4:#2fa84f; --p5:#8e44ad; --p6:#e67e22; --p7:#16a5a5;
+  --shell:#d01a2c; --hl:#ffd23f;
+  --font-ui:"Exo 2", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-lcd:"Pixelify Sans", ui-monospace, monospace;
+  --font-big:var(--font-lcd);
+  --bg:#1b1918; --fg:#f2efe9; --muted:#a8a19a; --line:#3a3330; --card:#272321; --card2:#1e1b19; --pip-off:#3b3531;
+  --lcd:#b5cda0; --lcd-ink:#1c2a16; --lcd-dim:#4e6343; --on-bg:var(--lcd-ink); --on-fg:var(--lcd);
+  color-scheme:dark;
+}
+:root[data-view="b"]{
+  --font-ui:"Onest", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-lcd:var(--font-ui); --font-big:"Unbounded", var(--font-ui);
+  --bg:#123a2c; --fg:#1d2b22; --muted:#56685b; --line:#c9d8c6; --card:#f7fbf4; --card2:#f7fbf4; --pip-off:#d3dfd0;
+  --lcd:#12372a; --lcd-ink:#f2f0e6; --lcd-dim:#9fb5a6; --on-bg:#ffd23f; --on-fg:#12372a;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}.toast{z-index:60!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 var(--font-ui);-webkit-tap-highlight-color:transparent;
+  padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #2a7de1;outline-offset:2px}
+svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- layout ---------- */
+.app{max-width:560px;margin:0 auto;padding:max(12px,env(safe-area-inset-top,0px)) 14px max(24px,env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:14px}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.ring{display:none}
+@media (min-width:900px){
+  .app{--pt:max(16px,env(safe-area-inset-top,0px)); --pb:max(16px,env(safe-area-inset-bottom,0px));
+    max-width:none;height:100vh;height:100dvh;padding:var(--pt) 16px var(--pb);display:grid;gap:16px}
+  .side{min-height:0}
+  [data-view="a"] .app{grid-template-columns:minmax(380px,460px) minmax(0,1fr)}
+  [data-view="a"] .unit{min-height:0}
+  [data-view="a"] .lcdwrap{min-height:0}
+  [data-view="b"] .app{--ring:min(calc(100vh - var(--pt) - var(--pb)), calc(100vw - 32px - 16px - 340px));
+    --ring:min(calc(100dvh - var(--pt) - var(--pb)), calc(100vw - 32px - 16px - 340px));
+    --cn:calc(var(--ring) * .13); --rb:5px;
+    grid-template-columns:var(--ring) minmax(0,1fr);grid-template-rows:var(--ring);justify-content:center;align-content:start}
+  [data-view="b"] .ring{display:grid;grid-area:1/1}
+  /* the terminal sits in the empty middle of the board */
+  [data-view="b"] .unit{grid-area:1/1;align-self:start;justify-self:start;border-radius:0;position:relative;z-index:1;
+    margin:calc(var(--cn) + var(--rb) + 2px);width:calc(var(--ring) - 2*var(--cn) - 2*var(--rb) - 4px);height:calc(var(--ring) - 2*var(--cn) - 2*var(--rb) - 4px)}
+  [data-view="b"] .side{grid-area:1/2;height:var(--ring)}
+  [data-view="b"] .keys [data-k="go"],[data-view="b"] .keys [data-k="loc"],[data-view="b"] .keys [data-k="jail"]{display:none}
+  [data-view="b"] .toolbar h2{display:none}
+  [data-view="b"] .tile{flex:1 1 0}
+  .lcd .narrow{display:none}
+}
+[data-view="b"] .ring{display:grid;order:3}
+
+/* ---------- the unit: brand, reader, screen, keys ---------- */
+.unit{background-color:var(--shell);background-image:linear-gradient(180deg,rgba(255,255,255,.07),rgba(0,0,0,.2));border-radius:30px;padding:18px;
+  display:flex;flex-direction:column;gap:14px;min-width:0;
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.28),inset 0 -8px 0 rgba(0,0,0,.32),0 24px 48px rgba(0,0,0,.5)}
+.brand{display:flex;align-items:center;gap:10px;color:#fff}
+.logo{width:36px;height:36px;border-radius:10px;background:#fff;color:#b3121f;display:grid;place-items:center;font-weight:800;font-size:20px;flex:none}
+.brand h1{margin:0;flex:1 1 auto;min-width:0;font-weight:800;font-size:17px;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center;flex:none}
+.ib[aria-pressed="true"]{background:#fff;color:#b3121f}
+.readrow{display:flex;gap:14px;align-items:center}
+.reader{position:relative;flex:0 0 auto;width:min(196px,46%);aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#0b0b0c;border:3px solid rgba(0,0,0,.45);cursor:pointer}
+.reader video{width:100%;height:100%;object-fit:cover;display:block}
+.reader.front video{transform:scaleX(-1)}   /* mirror the preview like a selfie camera; reading uses the unmirrored frame */
+.reader .frame{position:absolute;left:8%;top:12%;width:84%;height:76%;border:1.5px dashed rgba(255,255,255,.75);border-radius:6px;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.3)}
+.reader.hit .frame{border:3px solid #6cff8a;box-shadow:0 0 0 999px rgba(0,0,0,.3),0 0 18px rgba(108,255,138,.6)}
+.reader .off{position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;font-size:12px;font-weight:600;padding:6px}
+.rinfo{flex:1 1 auto;min-width:0;color:#fff;display:flex;flex-direction:column;gap:3px}
+.rled{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;opacity:.9}
+.rled i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.35);flex:none}
+.rled.on i{background:#6cff8a;box-shadow:0 0 10px #6cff8a}
+.rlast{font-weight:800;font-size:18px;line-height:1.2;overflow-wrap:anywhere}
+.rstat{font-size:13px;line-height:1.35;opacity:.85;overflow-wrap:anywhere}
+
+.lcdwrap{flex:1 1 auto;min-height:240px;display:flex;border-radius:20px;background:rgba(0,0,0,.55);padding:8px;box-shadow:inset 0 2px 6px rgba(0,0,0,.6)}
+.lcd{flex:1;min-width:0;border-radius:13px;background-color:var(--lcd);color:var(--lcd-ink);padding:16px 18px;overflow:auto;
+  background-image:repeating-linear-gradient(0deg,rgba(0,0,0,.045) 0 1px,transparent 1px 3px);
+  font-family:var(--font-lcd);font-size:22px;line-height:1.15;display:flex;flex-direction:column;gap:9px;
+  box-shadow:inset 0 4px 14px rgba(0,0,0,.28),0 0 24px rgba(181,205,160,.25)}
+.lcd .big{font-family:var(--font-big);font-size:40px;line-height:1.02;font-weight:600}
+.lcd .dim{color:var(--lcd-dim)}
+.lcd .eyebrow{display:flex;justify-content:space-between;gap:8px;font-size:15px;color:var(--lcd-dim);text-transform:uppercase}
+.lcd .uk{font-family:var(--font-ui);font-weight:800;font-size:19px;line-height:1.2}
+.lcd .txt{font-family:var(--font-ui);font-size:15px;line-height:1.4}
+.lcd .rl{font-family:var(--font-ui);font-size:17px;font-weight:600;line-height:1.3}
+.lcd .rl b{font-weight:800}
+.lcd .sep{border-top:2px dotted var(--lcd-dim);opacity:.7;margin:2px 0}
+.lcd .blink{animation:bl 1.1s steps(2) infinite}
+@keyframes bl{50%{opacity:.15}}
+@media (prefers-reduced-motion:reduce){.lcd .blink{animation:none}}
+.lcd select{font:16px var(--font-ui);padding:6px;border-radius:6px;border:2px solid var(--lcd-ink);background:var(--lcd);color:var(--lcd-ink);max-width:100%}
+.players{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+.pl{border:2px solid var(--lcd-ink);border-radius:6px;padding:4px 8px;display:flex;justify-content:space-between;align-items:center;gap:6px;font-variant-numeric:tabular-nums;font-size:19px}
+.pl span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl.out{opacity:.35;text-decoration:line-through}
+.pl.jail{border-style:dashed}
+.swatch{display:inline-block;width:.8em;height:.8em;border:2px solid currentColor;vertical-align:-1px;margin-right:4px}
+.lv{display:flex;gap:4px}
+.lv span{flex:1;border:2px solid var(--lcd-ink);text-align:center;padding:2px 0;font-variant-numeric:tabular-nums;font-size:19px}
+.lv span.on{background:var(--on-bg);border-color:var(--on-bg);color:var(--on-fg)}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.act{flex:1 1 auto;background:var(--on-bg);color:var(--on-fg);border:0;border-radius:10px;padding:10px 12px;font-family:var(--font-lcd);font-size:20px;min-height:44px}
+.act.alt{background:transparent;color:var(--lcd-ink);border:2px solid var(--lcd-ink)}
+.pc{display:inline-flex;align-items:center;gap:.35em;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pc i{flex:0 0 auto;width:.8em;height:.8em;border-radius:50%;background:var(--pc);border:2px solid currentColor}
+.pc.bank i{background:transparent;border-style:dotted}
+
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 10px}
+.key{border:0;border-radius:14px;background:#f6f4ef;color:#1b1918;min-width:0;min-height:62px;padding:6px 4px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  font-weight:800;font-size:13px;letter-spacing:.02em;text-transform:uppercase;box-shadow:0 5px 0 rgba(0,0,0,.38),0 8px 14px rgba(0,0,0,.28)}
+.key small{font-size:12px;font-weight:600;opacity:.75;text-transform:none;letter-spacing:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.key:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.38)}
+.key.go{background:#ffd23f}
+.key.wide{grid-column:span 2}
+.key.undo{background:rgba(0,0,0,.28);color:#fff;box-shadow:0 5px 0 rgba(0,0,0,.4),0 8px 14px rgba(0,0,0,.28)}
+.key.dim{opacity:.45;box-shadow:0 2px 0 rgba(0,0,0,.38)}
+
+/* ---------- side: toolbar, players, board ---------- */
+.toolbar{display:flex;align-items:center;gap:8px;min-height:44px;flex-wrap:wrap}
+.toolbar h2{margin:0;flex:1 1 auto;min-width:0;font-size:13px;letter-spacing:.16em;color:var(--muted);font-weight:700;text-transform:uppercase;white-space:nowrap}
+.seg{display:flex;gap:2px;padding:3px;border-radius:22px;background:var(--card);border:1px solid var(--line)}
+.seg button{height:36px;border:0;border-radius:18px;background:transparent;color:var(--muted);display:flex;align-items:center;gap:6px;padding:0 12px;font-weight:600;font-size:13.5px}
+.seg button svg.i{width:17px;height:17px}
+.seg button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+.pill{height:44px;border-radius:22px;border:1px solid var(--line);background:var(--card);color:var(--fg);display:flex;align-items:center;gap:8px;padding:0 16px;font-weight:600;font-size:14px}
+.pill svg.i{width:18px;height:18px}
+.pill.ic{width:44px;padding:0;justify-content:center}
+
+.score{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.score .note{grid-column:1/-1}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 16px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.thead{display:flex;align-items:center;gap:10px;min-width:0}
+.tok{width:36px;height:36px;border-radius:50%;background:var(--pc);color:#1b1918;display:grid;place-items:center;flex:none}
+.tile[data-p="3"] .tok{color:#fff}
+.tile.injail .tok{background-image:repeating-linear-gradient(90deg,transparent 0 7px,rgba(0,0,0,.38) 7px 9px)}
+.tname{font-weight:700;font-size:16px;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tjail{width:44px;height:36px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--muted);display:grid;place-items:center;flex:none}
+.tjail span{display:none}
+.tchip{font-size:12px;font-weight:700;letter-spacing:.06em;padding:5px 10px;border-radius:999px;background:var(--line);white-space:nowrap;text-transform:uppercase}
+.tbal{font-size:clamp(28px,3vw,36px);font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.tsub{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tdeeds{display:none}
+.tact{display:flex;flex-wrap:wrap;gap:8px}
+.tact button{height:34px;border-radius:9px;border:1px solid var(--line);background:transparent;font-size:13px;font-weight:600;padding:0 10px}
+.tact button.pri{background:var(--fg);color:var(--card);border-color:var(--fg);font-weight:700}
+.tile.injail{border-style:dashed}
+.tile.injail .tsub{display:none}
+.tile.out{opacity:.45}
+.tile.hl{border-color:var(--pc);box-shadow:0 0 0 3px color-mix(in srgb,var(--pc) 30%,transparent)}
+
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.panel h2{margin:0;font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.phead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.phead span{font-size:12px;color:var(--muted);text-align:right}
+@media (min-width:900px){ .boardpanel{flex:1 1 auto} }
+.board{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px}
+.bside{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;flex:1 1 0;min-height:58px;max-height:96px}
+@media (max-width:520px){ .bside{grid-template-columns:repeat(3,minmax(0,1fr));max-height:none;flex:none} .board .bt{min-height:58px} .score{grid-template-columns:minmax(0,1fr)} }
+.ticker{display:none}
+
+/* a property square: colour band, name, owner, house level, rent (or price while it's free) */
+.bt{position:relative;min-width:0;min-height:0;background:var(--card2);display:flex;flex-direction:column;border-radius:10px;overflow:hidden}
+.bt>i{height:5px;flex:none;background:var(--g)}
+.bb{flex:1 1 auto;min-height:0;padding:4px 7px 5px;display:flex;flex-direction:column;justify-content:space-between;gap:2px}
+.bn{font-size:11px;line-height:13px;font-weight:600;max-height:26px;overflow:hidden}
+.bn b{color:var(--muted);font-weight:600}
+.bt.free .bn{color:var(--muted)}
+.bf{display:flex;align-items:center;gap:2px}
+.own{width:10px;height:10px;border-radius:50%;background:var(--pc);border:1.5px solid var(--card2);margin-right:3px;flex:none}
+.bt.free .own{background:none;border:1.5px dashed var(--muted)}
+.pp{width:5px;height:5px;border-radius:1px;background:var(--pip-off);flex:none}
+.pp.on{background:var(--fg)}
+.ba{margin-left:auto;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.bt.free .ba{color:var(--muted)}
+.bt.hi{outline:3px solid var(--hl);outline-offset:-1px;z-index:2;box-shadow:0 0 0 6px rgba(255,210,63,.35),0 10px 24px rgba(0,0,0,.35)}
+
+/* ---------- view B: the board ---------- */
+.ring{--cn:min(84px,15vw);--rb:4px;width:100%;aspect-ratio:1;grid-template-columns:var(--cn) minmax(0,1fr) var(--cn);grid-template-rows:var(--cn) minmax(0,1fr) var(--cn);
+  gap:2px;background:#9db596;border:var(--rb) solid #0a2219;border-radius:24px;overflow:hidden;box-shadow:0 30px 60px rgba(0,0,0,.45)}
+.ring-mid{background:#e4eedf;display:grid;place-items:center;color:#9db596;font:700 64px var(--font-big)}
+.rside{display:flex;gap:2px;min-width:0;min-height:0}
+.rside .bt{flex:1 1 0;border-radius:0;overflow:visible}
+.rs-left,.rs-right{flex-direction:column}
+.rs-top .bt{flex-direction:column-reverse}             /* colour band faces the middle, as on the real board */
+.ring .bt>i{height:9px}
+.ring .bb{padding:5px 6px}
+.ring .bn{font-size:10.5px;line-height:12px;max-height:36px}
+.ring .own{width:11px;height:11px;border-color:var(--fg)}
+.ring .pp{width:4px;height:7px}
+.ring .ba{font-size:10.5px}
+@media (max-width:699px){ .ring .bn,.ring .pp{display:none} }
+@media (max-width:520px){ .ring .ba{display:none} [data-view="b"] .key svg.i{display:none} }
+.corner{border:0;margin:0;width:100%;height:100%;padding:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  font:700 10px var(--font-big);letter-spacing:.04em;text-transform:uppercase;text-align:center}
+.corner small{font:600 12px var(--font-ui);letter-spacing:0;text-transform:none}
+.corner svg.i{width:22px;height:22px}
+.corner:active{filter:brightness(.9)}
+.corner.park{background:#f7fbf4;color:#56685b;font-size:9px}
+.corner.park b{width:30px;height:30px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;font-size:14px}
+.corner.loc{background:#e0242f;color:#fff}
+.corner.jail{background:#1d2b22;color:#fff}
+.corner.go{background:#ffd23f;color:#1d2b22}
+
+[data-view="b"] .unit{background:#e4eedf;border-radius:22px;padding:16px;gap:12px;box-shadow:none;color:var(--fg)}
+[data-view="b"] .brand{color:#1d2b22}
+[data-view="b"] .logo{background:#12372a;color:#ffd23f}
+[data-view="b"] .brand h1{font:600 13px var(--font-big);letter-spacing:.1em}
+[data-view="b"] .ib{background:rgba(18,55,42,.08);color:#12372a}
+[data-view="b"] .ib[aria-pressed="true"]{background:#12372a;color:#fff}
+[data-view="b"] .reader{width:min(168px,40%);border:0;border-radius:14px;background:#0b1410}
+[data-view="b"] .rinfo{color:var(--fg)}
+[data-view="b"] .rled{font:600 10px var(--font-big);letter-spacing:.08em;color:#2f6b4b;opacity:1}
+[data-view="b"] .rled i{background:#a9b9ab}
+[data-view="b"] .rled.on i{background:#22a85c;box-shadow:none}
+[data-view="b"] .rlast{font:600 16px/1.25 var(--font-big)}
+[data-view="b"] .rstat{color:#4a5c50;opacity:1}
+[data-view="b"] .lcdwrap{background:none;padding:0;box-shadow:none;min-height:0}
+[data-view="b"] .lcd{border-radius:20px;padding:18px 20px;background-image:none;font-size:17px;line-height:1.3;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+[data-view="b"] .lcd .big{font-size:30px;line-height:1.15}
+[data-view="b"] .lcd .eyebrow{font:600 10.5px var(--font-big);letter-spacing:.14em;color:var(--hl)}
+[data-view="b"] .lcd .uk{font:600 17px/1.25 var(--font-big)}
+[data-view="b"] .lcd .rl{font-size:15.5px}
+[data-view="b"] .lcd .txt{font-size:14.5px;color:#c4d3c8}
+[data-view="b"] .lcd .sep{border-top:1px solid rgba(255,255,255,.14);opacity:1}
+[data-view="b"] .pl,[data-view="b"] .lv span{font-size:15px;border-width:1.5px;border-color:rgba(255,255,255,.35)}
+[data-view="b"] .lv span.on{border-color:var(--on-bg)}
+[data-view="b"] .act{font-weight:700;font-size:15px;border-radius:23px}
+[data-view="b"] .act.alt{border-color:rgba(255,255,255,.5)}
+[data-view="b"] .keys{gap:8px}
+[data-view="b"] .key{flex-direction:row;gap:6px;min-height:46px;border-radius:23px;border:1.5px solid #12372a;background:transparent;color:#12372a;box-shadow:none;
+  text-transform:none;font-weight:700;font-size:13.5px;letter-spacing:0;padding:0 8px}
+[data-view="b"] .key svg.i{width:18px;height:18px}
+[data-view="b"] .key small{display:none}
+[data-view="b"] .key:active{transform:none;filter:brightness(.92)}
+[data-view="b"] .key.wide{grid-column:auto}
+[data-view="b"] .key.undo{background:#12372a;color:#f2f0e6}
+[data-view="b"] .key.go{background:#ffd23f;border-color:#ffd23f}
+[data-view="b"] .key.dim{opacity:.4}
+
+[data-view="b"] .toolbar h2{color:#cfe0d3}
+[data-view="b"] .seg{background:rgba(255,255,255,.1);border-color:transparent}
+[data-view="b"] .seg button{color:#cfe0d3}
+[data-view="b"] .seg button[aria-pressed="true"]{background:#f7fbf4;color:#12372a}
+[data-view="b"] .pill{width:44px;padding:0;justify-content:center;border:0;border-radius:50%;background:rgba(255,255,255,.1);color:#eef4ea}
+[data-view="b"] .pill span{display:none}
+[data-view="b"] .boardpanel{display:none}
+[data-view="b"] .score{display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0}
+[data-view="b"] .score .note{color:#cfe0d3}
+[data-view="b"] .tile{max-height:150px;min-height:0;border:0;padding:12px 16px;display:grid;grid-template-columns:44px minmax(0,1fr) auto;
+  grid-template-areas:"tok name bal" "tok sub bal" "deeds deeds act";column-gap:12px;row-gap:2px;align-content:space-between;align-items:center}
+[data-view="b"] .thead{display:contents}
+[data-view="b"] .tok{grid-area:tok;width:44px;height:44px}
+[data-view="b"] .tile[data-p="0"] .tok{box-shadow:inset 0 0 0 2px #1d2b22}
+[data-view="b"] .tname{grid-area:name;align-self:end;font:600 13.5px var(--font-big)}
+[data-view="b"] .tsub{grid-area:sub;align-self:start;font-size:12.5px}
+[data-view="b"] .tsub .tn{display:none}
+[data-view="b"] .tbal{grid-area:bal;font:600 26px var(--font-big);letter-spacing:-.01em}
+[data-view="b"] .tdeeds{grid-area:deeds;display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+[data-view="b"] .tjail{grid-area:act;width:auto;height:34px;margin-top:8px;padding:0 12px;border-radius:17px;color:#3d5045;font-size:12.5px;font-weight:600}
+[data-view="b"] .tjail span{display:inline}
+[data-view="b"] .tjail svg{display:none}
+[data-view="b"] .tchip{display:none}
+[data-view="b"] .tile.injail .tsub{display:block;color:#b3121f}
+[data-view="b"] .tile.injail .tdeeds{display:none}
+[data-view="b"] .tact{grid-column:1/-1;margin-top:8px}
+[data-view="b"] .tact button{border-radius:17px}
+[data-view="b"] .tile.hl{box-shadow:0 0 0 3px var(--hl)}
+.dchip{min-width:28px;height:22px;border-radius:6px;padding:0 6px;display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--g);color:#fff}
+.dchip.lt{color:#1d2b22}
+[data-view="b"] .ticker{display:flex;flex:none;height:56px;border:0;border-radius:16px;background:rgba(0,0,0,.24);color:#e8efe4;align-items:center;gap:12px;padding:0 16px;text-align:left}
+.ticker span{flex:1 1 auto;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- sheet: log, manual cards, settings ---------- */
+.sheet{border:0;padding:0;margin:0 0 0 auto;width:min(480px,100vw);max-width:100vw;height:100vh;height:100dvh;max-height:none;
+  background:var(--card);color:var(--fg);box-shadow:-20px 0 60px rgba(0,0,0,.4);overflow:auto}
+.sheet::backdrop{background:rgba(0,0,0,.45)}
+.shead{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;padding:max(14px,env(safe-area-inset-top,0px)) 16px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:4px;flex:1 1 auto;min-width:0;overflow-x:auto}
+.tabs button{height:40px;border:0;border-radius:20px;background:transparent;color:var(--muted);padding:0 14px;font-weight:600;white-space:nowrap}
+.tabs button[aria-selected="true"]{background:var(--fg);color:var(--card)}
+.sclose{width:44px;height:44px;flex:none;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--fg);display:grid;place-items:center}
+.sbody{padding:16px 16px max(24px,env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
+.log{font-size:14px;display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.log div{padding:8px 0;border-bottom:1px solid var(--line)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+.cardbtn{border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:10px;padding:6px 8px;font-size:12.5px;text-align:left;min-height:44px;display:flex;gap:8px;align-items:center}
+.cardbtn i{flex:0 0 8px;align-self:stretch;border-radius:3px}
+details summary{cursor:pointer;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{padding:4px;border-bottom:1px solid var(--line);text-align:left}
+td input{width:58px;padding:4px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--fg);font:inherit}
+.tablewrap{overflow-x:auto}
+.btn{background:var(--fg);color:var(--card);border:0;border-radius:10px;padding:10px 14px;font-weight:600;min-height:44px}
+.btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line)}
+.note{font-size:13px;color:var(--muted);margin:0}
+.opt{display:flex;gap:8px;align-items:center;font-weight:600;min-height:44px}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#111;color:#fff;padding:10px 14px;border-radius:10px;font-weight:600;max-width:90vw;z-index:9;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="ring" id="ring">
+    <div class="corner park" aria-hidden="true"><b>P</b>Parcheggio</div>
+    <div class="rside rs-top" id="rsTop"></div>
+    <button class="corner loc" data-k="loc"><svg class="i" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Posizione<small>−₼100</small></button>
+    <div class="rside rs-left" id="rsLeft"></div>
+    <div class="ring-mid" aria-hidden="true">₼</div>
+    <div class="rside rs-right" id="rsRight"></div>
+    <button class="corner jail" data-k="jail"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></svg>Prigione<small>−₼100</small></button>
+    <div class="rside rs-bottom" id="rsBottom"></div>
+    <button class="corner go" data-k="go"><svg class="i" viewBox="0 0 24 24" style="stroke-width:2.6"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>Via<small>+₼200</small></button>
+  </div>
+
+  <div class="unit" id="unit">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">₼</span>
+      <h1>Terminale</h1>
+      <button class="ib" id="btnCam" aria-pressed="false" aria-label="Fotocamera" title="Fotocamera"><svg class="i" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
+      <button class="ib" id="btnFlip" aria-label="Fotocamera frontale" title="Fotocamera frontale"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></svg></button>
+      <button class="ib" id="btnTorch" aria-pressed="false" aria-label="Torcia" title="Torcia" style="visibility:hidden"><svg class="i" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></button>
+      <button class="ib" id="btnSound" aria-pressed="true" aria-label="Audio" title="Audio"></button>
+    </div>
+    <div class="readrow">
+      <div class="reader" id="reader"><video id="vid" playsinline muted></video><div class="frame"></div><div class="off" id="camoff">Accendi la fotocamera</div></div>
+      <div class="rinfo">
+        <div class="rled" id="rled"><i></i><span id="rledt">Fotocamera spenta</span></div>
+        <div class="rlast" id="rlast">Mostra una carta</div>
+        <div class="rstat" id="rstat">Non coprire il codice con le dita.</div>
+      </div>
+    </div>
+    <div class="lcdwrap"><div class="lcd" id="lcd" aria-live="polite"></div></div>
+    <div class="keys" id="keys">
+      <button class="key go" data-k="go"><svg class="i" viewBox="0 0 24 24" style="stroke-width:2.4"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>Via<small>+₼200</small></button>
+      <button class="key" data-k="loc"><svg class="i" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Posizione<small>−₼100</small></button>
+      <button class="key" data-k="jail"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></svg>Prigione<small>−₼100</small></button>
+      <button class="key" data-k="exit"><svg class="i" viewBox="0 0 24 24" style="stroke-width:2.4"><path d="M18 6 6 18M6 6l12 12"/></svg>Esci</button>
+      <button class="key" data-k="auction" id="kAuction"><svg class="i" viewBox="0 0 24 24"><path d="m14 13-7.5 7.5a2.12 2.12 0 0 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></svg>Asta</button>
+      <button class="key" data-k="bid" id="kBid"><svg class="i" viewBox="0 0 24 24" style="stroke-width:2.4"><path d="M12 5v14M5 12h14"/></svg>Offerta<small>+₼20</small></button>
+      <button class="key wide undo" data-k="undo" id="undoKey"><svg class="i" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Annulla<small id="undoLbl">niente</small></button>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="toolbar">
+      <h2>Giocatori</h2>
+      <div class="seg" role="group" aria-label="Vista">
+        <button data-view="a" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6M9 18h6"/></svg>Terminale</button>
+        <button data-view="b" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M3 16h18M8 3v18M16 3v18"/></svg>Tabellone</button>
+        <button id="tbtn" type="button" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Scambi</button>
+      </div>
+      <button class="pill" data-sheet="log" aria-label="Registro"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Registro</span></button>
+      <button class="pill" data-sheet="manual" aria-label="Carte a mano"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/></svg><span>Carte</span></button>
+      <button class="pill ic" data-sheet="settings" aria-label="Impostazioni"><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></button>
+    </div>
+    <div class="score" id="score"></div>
+    <div class="panel boardpanel">
+      <div class="phead"><h2>Tabellone</h2><span>affitti; prezzo se libera</span></div>
+      <div class="board" id="board"></div>
+    </div>
+    <button class="ticker" data-sheet="log"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span id="ticker">Nessun evento.</span><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="m9 18 6-6-6-6"/></svg></button>
+  </div>
+</div>
+
+<dialog class="sheet" id="sheet" aria-label="Menu">
+  <div class="shead">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="log" aria-selected="true">Registro</button>
+      <button role="tab" data-tab="manual" aria-selected="false">Carte a mano</button>
+      <button role="tab" data-tab="settings" aria-selected="false">Impostazioni</button>
+    </div>
+    <button class="sclose" id="sheetClose" aria-label="Chiudi"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="sbody" data-pane="log"><div class="log" id="log"></div></div>
+  <div class="sbody" data-pane="manual" hidden>
+    <p class="note">Se la fotocamera non legge la carta.</p>
+    <div class="cards" id="manual"></div>
+  </div>
+  <div class="sbody" data-pane="settings" hidden>
+    <label class="opt"><input type="checkbox" id="optVoice"> Voce italiana</label>
+    <details><summary>Proprietà (prezzi e affitti)</summary>
+      <p class="note">Affitti dalle carte, prezzi dal tabellone.</p>
+      <div class="tablewrap"><table id="deeds"></table></div>
+    </details>
+    <div class="actions">
+      <button class="btn ghost" id="btnNew">Nuova partita</button>
+    </div>
+    <div id="confirmNew" class="actions" hidden>
+      <span class="note" style="flex-basis:100%">Azzerare tutto e iniziare una nuova partita?</span>
+      <button class="btn" id="btnNewYes">Sì, nuova partita</button>
+      <button class="btn ghost" id="btnNewNo">Continua</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+'use strict';
+/* ---------- дані гри (українське видання, з карток і поля) ---------- */
+const CUR='₼';
+const TOKENS = ['Auto','Elicottero','Yacht','Aereo','Ditale','Cane','Cilindro','Stivale'];   // Carte banca 0001..0004
+const GROUPS = {brown:'--c-brown',lblue:'--c-lblue',pink:'--c-pink',orange:'--c-orange',red:'--c-red',yellow:'--c-yellow',green:'--c-green',dblue:'--c-dblue'};
+const BASE_PROPS = [ // [nome, gruppo, prezzo, affitti L1..L5]
+ ['Vicolo Corto','brown',60,[70,130,220,370,750]],
+ ['Vicolo Stretto','brown',60,[70,130,220,370,750]],
+ ['Bastioni Gran Sasso','lblue',100,[80,140,240,410,800]],
+ ['Viale Monterosa','lblue',100,[80,140,240,410,800]],
+ ['Viale Vesuvio','lblue',120,[100,160,260,440,860]],
+ ['Via Accademia','pink',140,[110,180,290,460,900]],
+ ['Corso Ateneo','pink',140,[110,180,290,460,900]],
+ ['Piazza Università','pink',160,[130,200,310,490,980]],
+ ['Via Verdi','orange',180,[140,210,330,520,1000]],
+ ['Corso Raffaello','orange',180,[140,210,330,520,1000]],
+ ['Piazza Dante','orange',200,[160,230,350,550,1100]],
+ ['Via Marco Polo','red',220,[170,250,380,580,1160]],
+ ['Corso Magellano','red',220,[170,250,380,580,1160]],
+ ['Largo Colombo','red',240,[190,270,400,610,1200]],
+ ['Viale Costantino','yellow',260,[200,280,420,640,1300]],
+ ['Viale Traiano','yellow',260,[200,280,420,640,1300]],
+ ['Corso Giulio Cesare','yellow',280,[220,300,440,670,1340]],
+ ['Via Roma','green',300,[230,320,460,700,1400]],
+ ['Corso Impero','green',300,[230,320,460,700,1400]],
+ ['Largo Augusto','green',320,[250,340,480,730,1440]],
+ ['Viale dei Giardini','dblue',350,[270,360,510,740,1500]],
+ ['Parco della Vittoria','dblue',400,[300,400,560,810,1600]]];
+const SIDES = [[0,4],[5,10],[11,16],[17,21]]; // proprietà per lato
+// Картки «Подія»: тип визначає, на яку картку чекає термінал далі.
+const BUY_ANY='Vai su una proprietà e mostra la sua carta: comprala, mettila all’asta o alza l’affitto di 1.';
+const GROUP_UP='Mostra una tua proprietà: tutto il colore sale di 1.';
+const PARTY='Mostra una tua proprietà: il tuo affitto +1, i vicini −1.';
+const DOWN_1='Mostra una proprietà: l’affitto torna al livello 1.';
+const BOTH='Scegli un altro giocatore e mostrate le due carte banca: ognuno riceve '+CUR+'200.';
+const SWAP='Scambia una proprietà con un altro giocatore: mostra la tua, poi la sua.';
+const EVENTS = [
+ ['Buone azioni',BOTH,'both',200],
+['La città cresce',BUY_ANY,'move'],
+['Casa infestata',SWAP,'swap'],
+['Città sicura',GROUP_UP,'groupUp'],
+['Farfalle nello stomaco',BOTH,'both',200],
+['Fai le valigie',GROUP_UP,'groupUp'],
+['Festa in casa',PARTY,'partyUp'],
+['Gran colpo','Mostra una tua proprietà: sale al livello 5.','max'],
+['Pedaggio','Mostra la carta banca: paga '+CUR+'50 per ogni tua proprietà.','perProp',50],
+['Ingorgo','Tutti al Parcheggio gratuito senza passare dal Via. Chi è in prigione resta.','none'],
+['Soldi in tasca',SWAP,'swap'],
+['Restituisci il favore','Manda un giocatore in prigione: mostra la sua carta banca.','jail'],
+['Influenza di stagione','Mostra una tua proprietà: tutto il colore scende di 1.','groupDown'],
+['Che puzza!','Mostra una tua proprietà: quel lato del tabellone scende di 1.','sideDown'],
+['Scappa!','I prossimi due affitti si pagano al livello 1.','marathon'],
+['Demolizione',DOWN_1,'min'],
+['È un maschio!',PARTY,'partyUp'],
+['Affare della settimana',BUY_ANY,'move'],
+['La vendetta di Fido',DOWN_1,'min'],
+['Uragano',DOWN_1,'min'],
+['Scandali e indagini',BUY_ANY,'move'],
+['Una star nel quartiere',GROUP_UP,'groupUp'],
+['Con il vento in poppa','Mostra una proprietà: quel lato del tabellone sale di 1.','sideUp']];
+// Штрихкоди з карток. 5 позицій, середня завжди позначка; '.' порожньо, L/R — положення смужки.
+const BASE_CODES = {
+ '..R.R':'B1','..L.L':'B2','..RR.':'B3','..LRR':'B4','RRLL.':'B5','RRRRL':'B6','RRL.L':'B7','RRR.R':'B8',
+ '.RR..':'P1','.RL.R':'P2','.RR.L':'P3','.RLR.':'P4','.RRRR':'P5','.RLRL':'P6','.RRL.':'P7','.RLLR':'P8','.RRLL':'P9',
+ '.LL..':'P10','.LR.R':'P11','.LL.L':'P12','.LRR.':'P13','.LLRR':'P14','.LRRL':'P15','.LLL.':'P16','.LRLR':'P17','.LLLL':'P18',
+ 'R.R..':'P19','R.L.R':'P20','R.R.L':'P21','R.LR.':'P22',
+ 'L.LLL':'E1','L.RR.':'E2','L.RLR':'E3','RLLRL':'E4','LRR..':'E5','LRLRL':'E6','RLLLR':'E7','RLR..':'E8',
+ 'LRL.R':'E9','LRLR.':'E10','L.LL.':'E11','LRR.L':'E12','LRRRR':'E13','L.L..':'E14','L.L.L':'E15','RLR.L':'E16',
+ 'RLRL.':'E17','L.RRL':'E18','RLLR.':'E19','RLL.R':'E20','L.LRR':'E21','RLRRR':'E22','RLRLL':'E23'};
+
+/* ---------- збереження ---------- */
+const store = {
+  get(k,d){try{const v=localStorage.getItem('mub2:'+k);return v?JSON.parse(v):d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem('mub2:'+k,JSON.stringify(v))}catch(e){}}
+};
+let DEEDS = store.get('deeds', null) || BASE_PROPS.map(([name,group,price,rents])=>({name,group,price,rents:[...rents]}));
+let CODES = {...BASE_CODES, ...store.get('codefix', {})};
+const freshGame = () => ({phase:'setup', players:TOKENS.map(t=>({name:t,joined:false,bal:0,jail:false,out:false})),
+  props:DEEDS.map(()=>({owner:null,level:0})), bonus:{}, cheap:0, queue:[], debt:null, undo:null, log:[], winner:null});
+let G = store.get('game', null) || freshGame();
+TOKENS.forEach((t,i)=>G.players[i]=G.players[i]||{name:t,joined:false,bal:0,jail:false,out:false});
+G.players.forEach((p,i)=>p.name=TOKENS[i]);                         // older saves used English names
+const save = () => {store.set('game',G); store.set('deeds',DEEDS)};
+
+/* ---------- поточний режим термінала ---------- */
+let M = {k:'idle'}; let modeTimer = null;
+function setMode(m, timeoutMs){ M=m; clearTimeout(modeTimer); if(timeoutMs) modeTimer=setTimeout(()=>{M={k:'idle'};render()},timeoutMs); render(); }
+
+/* ---------- допоміжне ---------- */
+const $ = s => document.querySelector(s);
+const money = n => CUR+Math.round(n).toLocaleString('uk-UA');
+const pName = i => i==null ? 'Banca' : G.players[i].name;
+const active = () => G.players.map((p,i)=>i).filter(i=>G.players[i].joined && !G.players[i].out);
+const rentOf = i => DEEDS[i].rents[Math.max(0,G.props[i].level-1)];
+const ownedBy = pi => G.props.map((p,i)=>i).filter(i=>G.props[i].owner===pi);
+const wealth = pi => G.players[pi].bal + ownedBy(pi).reduce((s,i)=>s+DEEDS[i].price,0);
+const pn = i => DEEDS[i].name;
+const plural = (n,one,few,many) => { const a=Math.abs(n)%100, b=a%10; return (a>10&&a<20)?many : b===1?one : (b>=2&&b<=4)?few : many; };
+const levels = n => `${n} ${plural(n,'livello','livelli','livelli')}`;
+function log(t){ G.log.unshift(t); G.log.length=Math.min(G.log.length,80); }
+const snap = label => ({label, players:JSON.parse(JSON.stringify(G.players)), props:JSON.parse(JSON.stringify(G.props)), bonus:{...G.bonus}, cheap:G.cheap});
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const q = i => `«${esc(pn(i))}»`;
+// Player colours match the tokens on the Bank cards: red car, green helicopter, blue yacht, white jet.
+const chip = i => i==null ? `<span class="pc bank"><i></i>Banca</span>` : `<span class="pc" style="--pc:var(--p${i})"><i></i>${esc(pName(i))}</span>`;
+
+/* ---------- звук і голос ---------- */
+let AC=null, soundOn = store.get('sound', true);
+function tone(freqs, dur=.09, type='square'){
+  if(!soundOn) return; try{ AC = AC || new (window.AudioContext||window.webkitAudioContext)();
+  let t=AC.currentTime; for(const f of freqs){const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+dur);t+=dur;} }catch(e){}
+}
+const S = {beep:()=>tone([1320]), ok:()=>tone([880,1320],.08), cash:()=>tone([1568,2093,2637],.07,'triangle'),
+  bad:()=>tone([220,160],.15,'sawtooth'), fanfare:()=>tone([523,659,784,1047,784,1047],.12,'triangle'), tick:()=>tone([660],.05)};
+function toast(t){ const d=document.createElement('div'); d.className='toast'; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2600); }
+// Spoken announcements use the device's Ukrainian voice; with no Ukrainian voice installed the app stays silent.
+// Spoken announcements are recorded clips (Solomiya, ElevenLabs) in audio/, played through Web Audio,
+// which iOS allows once the screen has been tapped. say() takes clip names; missing clips are skipped.
+let voiceOn = store.get('voice', true), CLIPS = new Set(), clipBufs = new Map(), voiceSrc = null, voiceSeq = 0;
+fetch('audio/clips.json').then(r=>r.json()).then(a=>{ CLIPS=new Set(a); syncVoice(); }).catch(()=>{});
+function audioCtx(){ AC = AC || new (window.AudioContext||window.webkitAudioContext)(); if(AC.state!=='running') AC.resume().catch(()=>{}); return AC; }
+function clipBuf(k){
+  if(!clipBufs.has(k)) clipBufs.set(k, fetch('audio/'+k+'.mp3').then(r=>r.arrayBuffer())
+    .then(b=>new Promise((res,rej)=>audioCtx().decodeAudioData(b,res,rej))).catch(e=>{ clipBufs.delete(k); throw e; }));
+  return clipBufs.get(k);
+}
+// Voce italiana del telefono al posto delle registrazioni.
+function parla(t){ if(!voiceOn || !soundOn || !window.speechSynthesis) return; const u=new SpeechSynthesisUtterance(String(t).replace(/<[^>]*>/g,'').replace(/→/g,' diventa ')); u.lang='it-IT'; const v=speechSynthesis.getVoices().find(v=>v.lang.startsWith('it')); if(v) u.voice=v; speechSynthesis.cancel(); speechSynthesis.speak(u); }
+async function say(...keys){
+  const m=String(keys.flat()[0]||'').match(/^(prop|ev|evfull)-(\d+)$/);
+  if(m){ parla(m[1]==='prop' ? SHORT[m[2]-1] : EVENTS[m[2]-1][0]+'. '+EVENTS[m[2]-1][1]); return; }
+  keys=keys.flat().filter(k=>k && CLIPS.has(k)); if(!voiceOn || !soundOn || !keys.length) return;
+  const seq=++voiceSeq; try{ voiceSrc?.stop(); }catch(e){}
+  for(const k of keys){
+    let b; try{ b=await clipBuf(k); }catch(e){ continue; }
+    if(seq!==voiceSeq) return;
+    await new Promise(res=>{ const src=audioCtx().createBufferSource(); src.buffer=b; src.connect(AC.destination); src.onended=res; voiceSrc=src; src.start(); });
+    if(seq!==voiceSeq) return;
+  }
+}
+const orClip = (k, fallback) => CLIPS.has(k) ? k : fallback;
+
+/* ---------- квитанція: що щойно сталося ---------- */
+// After every transaction the screen holds the result for a few seconds: who paid whom, house moves, new balances.
+function receipt(title, lines, who, speech, ms=5000){
+  setMode({k:'receipt', title, lines:lines.filter(Boolean), who:[...new Set(who)].filter(i=>i!=null)}, ms); parla([title, ...lines.filter(Boolean)].join('. '));
+}
+const levelsNow = () => G.props.map(p=>({o:p.owner, l:p.level}));
+function houseLines(before){
+  const out=[];
+  G.props.forEach((p,i)=>{ const b=before[i];
+    if(b.o!=null && p.owner==null) out.push(`${q(i)}: togli la casa`);
+    else if(p.owner!=null && b.l!==p.level) out.push(`${q(i)}: casa ${b.l||'—'} → <b>${p.level}</b>`); });
+  return out;
+}
+
+/* ---------- платежі та борги ---------- */
+// Платежі йдуть у чергу; якщо грошей не вистачає, черга чекає в G.debt, доки боржник не віддасть картки власності.
+function queuePay(from,to,amt,label){ if(amt>0) G.queue.push({from,to,amt,label}); }
+function runQueue(){
+  while(!G.debt && G.queue.length && G.phase==='play'){
+    const q=G.queue.shift(); const p=G.players[q.from];
+    if(p.out) continue;
+    const paid=Math.min(p.bal,q.amt); p.bal-=paid; if(q.to!=null) G.players[q.to].bal+=paid;
+    if(paid<q.amt){
+      G.undo=null; G.debt={debtor:q.from, creditor:q.to, remaining:q.amt-paid, label:q.label};
+      log(`${p.name}: mancano ${money(q.amt-paid)} (${q.label})`);
+      if(!ownedBy(q.from).length) bankrupt();
+      else { S.bad(); say(`nomoney-${q.from}`); }
+    } else log(`${p.name} → ${pName(q.to)}: ${money(q.amt)}, ${q.label}`);
+  }
+  save(); render();
+}
+const settled = () => G.phase==='play' && !G.debt;
+function surrender(i){
+  const d=G.debt; if(!d) return;
+  if(G.props[i].owner!==d.debtor){ S.bad(); toast(`${pn(i)} non appartiene a ${pName(d.debtor)}`); return; }
+  const val=DEEDS[i].price;
+  if(d.creditor==null){ G.props[i]={owner:null,level:0}; log(`${pn(i)}: ${pName(d.debtor)} restituisce alla Banca`); }
+  else { G.props[i].owner=d.creditor; log(`${pn(i)}: ${pName(d.debtor)} → ${pName(d.creditor)}`); }
+  d.remaining-=val; S.ok();
+  d.given=(d.given||[]).concat(i);
+  if(d.remaining<=0){
+    const change=-d.remaining; G.players[d.debtor].bal+=change; if(change>0) log(`Resto ${money(change)} → ${pName(d.debtor)}`);
+    G.debt=null; runQueue();
+    if(settled()) receipt('DEBITO SALDATO', [
+      ...d.given.map(k=>`${q(k)}: ${chip(d.debtor)} → ${chip(d.creditor)}${d.creditor==null?' (togli la casa)':''}`),
+      change>0 && `Resto ${chip(d.debtor)}: +${money(change)}`], [d.debtor,d.creditor], 'debtdone');
+    return;
+  }
+  if(!ownedBy(d.debtor).length) bankrupt();
+  save(); render();
+}
+function bankrupt(){
+  const d=G.debt; const p=G.players[d.debtor]; p.out=true; p.bal=0;
+  if(d.creditor!=null){ G.players[d.creditor].bal+=d.remaining; log(`La Banca aggiunge ${pName(d.creditor)} ${money(d.remaining)} di debito non pagato`); }
+  log(`${p.name}: BANCAROTTA`); G.debt=null;
+  if(G.opts?.last && active().length>1){ G.queue=G.queue.filter(x=>x.from!==d.debtor && x.to!==d.debtor); toast(p.name+' esce dalla partita'); S.bad(); runQueue(); return; }
+  G.queue=[]; endGame(); say(`bankrupt-${d.debtor}`, G.winner[0] && `win-${G.winner[0].i}`);
+}
+function endGame(){
+  G.phase='over';
+  G.winner = active().map(i=>({i, w:wealth(i), top:Math.max(0,...ownedBy(i).map(k=>DEEDS[k].price))})).sort((a,b)=>b.w-a.w || b.top-a.top);
+  S.fanfare(); save(); setMode({k:'idle'});
+}
+
+/* ---------- правила власності ---------- */
+function bump(i, n){ const p=G.props[i]; if(p.owner==null) return false; p.level=Math.max(1,Math.min(5,p.level+n)); return true; }
+function setLevel(i, n){ const p=G.props[i]; if(p.owner==null) return false; p.level=n; return true; }
+function neighbours(i){ const n=DEEDS.length; return [(i+n-1)%n,(i+1)%n]; }
+const groupOf = i => DEEDS.map((d,k)=>k).filter(k=>DEEDS[k].group===DEEDS[i].group);
+const sideOf = i => { const [a,b]=SIDES.find(([a,b])=>i>=a&&i<=b); return Array.from({length:b-a+1},(_,k)=>a+k); };
+function checkSet(i){
+  const g=DEEDS[i].group; if(G.bonus[g]) return null;
+  const members=groupOf(i);
+  if(members.some(k=>G.props[k].owner==null)) return null;
+  const n=new Set(members.map(k=>G.props[k].owner)).size===1?2:1;
+  members.forEach(k=>bump(k,n)); G.bonus[g]=true; S.fanfare();
+  log(`Colore completo! ${members.map(pn).join(', ')}: +${levels(n)}`);
+  return `<b>Colore completo: +${levels(n)}</b>`;
+}
+function buy(pi,i,price,how){
+  const pl=G.players[pi];
+  if(pl.jail){ S.bad(); toast(`${pl.name} è in prigione e non può comprare`); return false; }
+  if(pl.bal<price){ S.bad(); toast(`${pl.name}: sul conto ci sono solo ${money(pl.bal)}`); return false; }
+  G.undo=snap(`${how} ${q(i)} (${pl.name}, ${money(price)})`);
+  const before=levelsNow(); pl.bal-=price; G.props[i]={owner:pi,level:1};
+  log(`${pl.name} compra «${pn(i)}» per ${money(price)}`); S.cash();
+  const bonus=checkSet(i); save();
+  receipt('COMPRATA', [`${chip(pi)} compra ${q(i)}: −${money(price)}`, bonus, ...houseLines(before)], [pi],
+    [`buy-${i+1}`, bonus&&'setbonus'], bonus?6500:5000);
+  return true;
+}
+
+/* ---------- обробка карток ---------- */
+function onCard(id, code){
+  const m=/^([BPE])(\d{1,2})$/.exec(id); if(!m) return;
+  const t=m[1], n=+m[2]-1;
+  if(t==='B') return onBank(n);
+  if(t==='P') return onProp(n);
+  if(t==='E') return onEvent(n, code);
+}
+
+function onBank(pi){
+  S.beep(); const pl=G.players[pi];
+  if(G.phase==='setup'){ pl.joined=!pl.joined; log(`${pl.name} ${pl.joined?'entra in partita':'esce dalla partita'}`); save(); render(); return; }
+  if(G.phase==='over') return;
+  if(!pl.joined){ toast(`${pl.name} non partecipa a questa partita`); return; }
+  if(pl.out){ toast(`${pl.name}: bancarotta`); return; }
+  if(G.debt){ toast(`Prima salda il debito: ${pName(G.debt.debtor)} consegna le proprietà`); return; }
+  switch(M.k){
+    case 'prop': return bankOnProp(pi, M.i, false);
+    case 'locprop': return toast('Prima mostra la carta della proprietà dove sei andato');
+    case 'locbuy': if(M.pi!=null && pi!==M.pi) return toast(`Aspetto la carta: ${pName(M.pi)}`); return bankOnProp(pi, M.i, true);
+    case 'go':
+      G.undo=snap(`VIA (${pl.name}, +${money(200)})`); pl.bal+=200; log(`${pl.name} riceve ${money(200)} per il passaggio dal «VIA»`); S.cash(); save();
+      return receipt('VIA', [`${chip(pi)}: +${money(200)}`], [pi], 'go');
+    case 'jail':
+      if(!pl.jail) return toast(`${pl.name} non è in prigione`);
+      G.undo=snap(`uscita di prigione (${pl.name}, ${money(100)})`); pl.jail=false; pl.tries=0;
+      queuePay(pi,null,100,'uscita di prigione'); runQueue();
+      if(settled()) receipt('USCITA DI PRIGIONE', [`${chip(pi)}: −${money(100)}`], [pi], 'jailout');
+      return;
+    case 'loc':
+      if(pl.bal<100) return toast(`${pl.name}: non ha soldi per la Posizione`);
+      G.undo=snap(`Posizione (${pl.name}, ${money(100)})`); pl.bal-=100; log(`${pl.name} paga ${money(100)} per la Posizione`); S.cash(); save();
+      return setMode({k:'locprop', pi});
+    case 'auctionPay': if(!buy(pi,M.i,M.bid,'asta')) render(); return;
+    case 'event': return eventBank(pi);
+    case 'undoAsk': return setMode({k:'balance', pi}, 6000);
+    default: setMode({k:'balance', pi}, 6000);
+  }
+}
+
+function onProp(i){
+  S.beep();
+  if(G.phase!=='play') return toast(G.phase==='setup'?'Prima inizia la partita':'Partita finita');
+  if(G.debt) return surrender(i);
+  if(M.k==='locprop'){ say(`prop-${i+1}`); return setMode({k:'locbuy', pi:M.pi, i}); }
+  if(M.k==='event') return eventProp(i);
+  say(`prop-${i+1}`); setMode({k:'prop', i});
+}
+
+function bankOnProp(pi,i,viaMove){
+  const pr=G.props[i], pl=G.players[pi];
+  if(pr.owner==null){ if(!buy(pi,i,DEEDS[i].price,'acquisto')) render(); return; }
+  if(pr.owner===pi){
+    if(!viaMove) G.undo=snap(`aumento affitto ${q(i)} (${pl.name})`);
+    const before=levelsNow(); bump(i,1); log(`${pl.name}: affitto ${pn(i)} → livello ${pr.level}`); S.ok(); save();
+    return receipt('AFFITTO AUMENTATO', [`${chip(pi)}: ${q(i)}`, ...houseLines(before), `Nuovo affitto: ${money(rentOf(i))}`], [pi], `level-${pr.level}`);
+  }
+  if(viaMove){ toast(`${pn(i)} appartiene a: ${pName(pr.owner)}. Non devi fare nulla.`); return setMode({k:'idle'}); }
+  const owner=G.players[pr.owner], oi=pr.owner;
+  if(owner.jail){ log(`${owner.name} è in prigione: affitto di ${pn(i)} non dovuto`);
+    return receipt('NIENTE AFFITTO', [`${chip(oi)} è in prigione: per ${q(i)} non si paga e l’affitto non sale.`], [pi,oi], 'ownerjail'); }
+  let rent=rentOf(i), cheap=false;
+  G.undo=snap(`affitto di ${q(i)} (${pl.name} → ${owner.name})`);
+  if(G.cheap>0){ rent=DEEDS[i].rents[0]; G.cheap--; cheap=true; log(`Maratona: affitto al livello 1 (ne restano ${G.cheap})`); }
+  G.undo.label=`affitto di ${q(i)} (${pl.name} → ${owner.name}, ${money(rent)})`;
+  const before=levelsNow(); bump(i,1); queuePay(pi,oi,rent,`affitto di «${pn(i)}»`); S.cash(); runQueue();
+  if(settled()) receipt('AFFITTO', [`${chip(pi)} → ${chip(oi)}: <b>${money(rent)}</b>`, cheap&&`Maratona: pagato al livello 1`, ...houseLines(before)], [pi,oi], orClip(`rent-${rent}`,'rent'));
+}
+
+/* ---------- події ---------- */
+function onEvent(e, code){
+  S.beep(); if(G.phase!=='play') return toast('Prima inizia la partita');
+  if(G.debt) return toast('Prima salda il debito');
+  G.undo=null; const type=EVENTS[e][2];
+  say(`ev-${e+1}`);                        // card title followed by what to do
+  if(type==='marathon'){ G.cheap=2; log(`${EVENTS[e][0]}: i prossimi 2 affitti al livello 1`); S.ok(); save(); }
+  if(type==='move') return setMode({k:'locprop', pi:null, e, code});
+  setMode({k:'event', e, type, code, step:0, picked:[]});
+}
+function eventBank(pi){
+  const ev=EVENTS[M.e], pl=G.players[pi];
+  switch(M.type){
+    case 'both':
+      if(M.picked.includes(pi)) return toast(`${pl.name}: già ricevuto`);
+      pl.bal+=ev[3]; M.picked.push(pi); log(`${pl.name} riceve ${money(ev[3])} (${ev[0]})`); S.cash(); save();
+      if(M.picked.length>=2) return receipt(ev[0], M.picked.map(k=>`${chip(k)}: +${money(ev[3])}`), M.picked, 'both');
+      return render();
+    case 'perProp': { const n=ownedBy(pi).length, amt=ev[3]*n;
+      queuePay(pi,null,amt,`${ev[0]} (${n} ${plural(n,'proprietà','proprietà','proprietà')})`); runQueue();
+      if(settled()) receipt(ev[0], [`${chip(pi)}: −${money(amt)}`, `${n} ${plural(n,'proprietà','proprietà','proprietà')} × ${money(ev[3])}`], [pi], amt?orClip(`pay-${amt}`,'pay'):'paynothing');
+      return; }
+    case 'jail': pl.jail=true; pl.tries=0; log(`${pl.name} va in prigione (${ev[0]})`); S.bad(); save();
+      return receipt(ev[0], [`${chip(pi)} va in prigione senza passare dal «VIA».`], [pi], `tojail-${pi}`);
+    default: return toast('Per questa carta serve una proprietà, non una carta banca');
+  }
+}
+function eventProp(i){
+  const ev=EVENTS[M.e], pr=G.props[i]; let hit=[];
+  const owned = k => G.props[k].owner!=null;
+  const notOwned = () => toast(`${pn(i)} non è di nessuno. Mostra una tua proprietà.`);
+  const before=levelsNow();
+  switch(M.type){
+    case 'groupUp': case 'groupDown': if(!owned(i)) return notOwned();
+      hit=groupOf(i).filter(owned); hit.forEach(k=>bump(k,M.type==='groupUp'?1:-1)); break;
+    case 'sideUp': case 'sideDown':
+      hit=sideOf(i).filter(owned); hit.forEach(k=>bump(k,M.type==='sideUp'?1:-1)); break;
+    case 'partyUp': if(!owned(i)) return notOwned();
+      bump(i,1); hit=[i]; neighbours(i).filter(owned).forEach(k=>{ if(k!==i){ bump(k,-1); hit.push(k); } }); break;
+    case 'max': if(!owned(i)) return notOwned(); setLevel(i,5); hit=[i]; break;
+    case 'min': if(owned(i)){ setLevel(i,1); hit=[i]; } break;
+    case 'swap':
+      if(!owned(i)) return toast(`${pn(i)} non è di nessuno`);
+      if(!M.picked.length){ M.picked=[i]; S.ok(); return render(); }
+      { const a=M.picked[0]; if(G.props[a].owner===pr.owner) return toast('Mostra la proprietà di un altro giocatore');
+        const oa=G.props[a].owner, ob=pr.owner; G.props[a].owner=ob; pr.owner=oa;
+        log(`${ev[0]}: ${pn(a)} ↔ ${pn(i)}, proprietari scambiati`); S.ok(); save();
+        return receipt(ev[0], [`${q(a)}: ${chip(oa)} → ${chip(ob)}`, `${q(i)}: ${chip(ob)} → ${chip(oa)}`, 'Scambiatevi le carte. Le case restano dove sono.'], [oa,ob], 'swap', 6000); }
+    default: return toast('Per questa carta serve una carta banca, non una proprietà');
+  }
+  log(hit.length?`${ev[0]}: ${hit.map(k=>`${pn(k)} → livello ${G.props[k].level}`).join(', ')}`:`${ev[0]}: ${pn(i)} non è di nessuno, non cambia nulla`);
+  S.ok(); save();
+  const lines=houseLines(before);
+  receipt(ev[0], lines.length?lines:[`Non cambia nulla: ${hit.length?'livelli già al limite':q(i)+' non è di nessuno'}.`],
+    hit.map(k=>G.props[k].owner), lines.length?'houses':'nochange', lines.length>2?7000:5000);
+}
+function fixEvent(code, newE){
+  // Зчитаний код належить іншій картці «Подія»: міняємо відповідність і запам'ятовуємо.
+  const oldId=CODES[code], newId='E'+(newE+1);
+  const other=Object.keys(CODES).find(c=>CODES[c]===newId);
+  CODES[code]=newId; if(other) CODES[other]=oldId;
+  const fix=store.get('codefix',{}); fix[code]=newId; if(other) fix[other]=oldId; store.set('codefix',fix);
+  toast('Memorizzato. Ora questa carta sarà letta correttamente.');
+  onEvent(newE, code);
+}
+
+/* ---------- В'язниця ---------- */
+function sendToJail(i){ const p=G.players[i]; p.jail=true; p.tries=0; log(`${p.name} va in prigione`); S.bad(); save(); say(`tojail-${i}`); render(); }
+function freeByDouble(i){ const p=G.players[i]; p.jail=false; p.tries=0; log(`${p.name}: doppio, esce di prigione`); S.ok(); save(); render(); }
+function missedDouble(i){
+  const p=G.players[i]; p.tries=(p.tries||0)+1; log(`${p.name}: niente doppio (tentativo ${p.tries} di 3)`); save();
+  if(p.tries>=3){ S.bad(); say(`third-${i}`); return setMode({k:'jail', who:i}); }
+  S.tick(); render();
+}
+
+/* ---------- кнопки ---------- */
+let auctionTimer=null;
+function doUndo(){
+  const u=G.undo; if(!u) return;
+  G.players=u.players; G.props=u.props; G.bonus=u.bonus; G.cheap=u.cheap||0; G.undo=null; G.queue=[]; log(`Annullato: ${u.label.replace(/<[^>]+>/g,'')}`); S.ok(); save();
+  receipt('ANNULLATO', [u.label, 'Rimetti case e carte com’erano.'], [], 'undo');
+}
+function key(k){
+  S.tick();
+  if(k==='exit'){ clearInterval(auctionTimer); return setMode({k:'idle'}); }
+  if(G.phase==='setup'){ toast('Mostrate le carte banca per partecipare, poi premi «Inizia»'); return; }
+  if(G.phase!=='play') return;
+  if(G.debt && k!=='undo') return toast('Prima salda il debito');
+  if(k==='go') return setMode({k:'go'});
+  if(k==='loc') return setMode({k:'loc'});
+  if(k==='jail') return setMode({k:'jail'});
+  if(k==='undo'){
+    if(G.debt || !G.undo) return toast('Niente da annullare');
+    if(M.k==='undoAsk') return doUndo();                              // second press confirms
+    return setMode({k:'undoAsk'});
+  }
+  if(k==='undoYes') return doUndo();
+  if(k==='auction'){
+    if(!(M.k==='prop'||M.k==='locbuy') || G.props[M.i].owner!=null) return toast('Prima mostra una proprietà libera');
+    return setMode({k:'auctionReady', i:M.i});
+  }
+  if(k==='bid'||k==='bid100'){
+    if(M.k==='auctionReady') return startAuction();
+    if(M.k==='auction'){ M.bid+=k==='bid100'?100:20; M.left=4; S.tick(); render(); return; }
+    return toast('Prima avvia l’asta');
+  }
+}
+function startAuction(){
+  setMode({k:'auction', i:M.i, bid:0, left:4});
+  clearInterval(auctionTimer);
+  auctionTimer=setInterval(()=>{
+    if(M.k!=='auction'){ clearInterval(auctionTimer); return; }
+    M.left--; tone([M.left>0?520:260],.08);
+    if(M.left<=0){ clearInterval(auctionTimer);
+      if(M.bid===0){ toast('Nessuna offerta. Mostra di nuovo la proprietà o premi «Esci».'); return setMode({k:'idle'}); }
+      say(orClip(`sold-${M.bid}`,'sold'));
+      return setMode({k:'auctionPay', i:M.i, bid:M.bid}); }
+    render();
+  }, 1500);
+}
+
+/* ---------- екран ---------- */
+const sw = g => `<span class="swatch" style="background:var(${GROUPS[g]})"></span>`;
+function playersHtml(list){
+  return `<div class="players">${(list||G.players.map((p,i)=>i).filter(i=>G.players[i].joined)).map(i=>{ const p=G.players[i];
+    return `<div class="pl ${p.out?'out':''} ${p.jail?'jail':''}">${chip(i)}<span>${money(p.bal)}</span></div>`; }).join('')}</div>`;
+}
+function levelsHtml(i){ const lv=G.props[i].level; return `<div class="lv">${DEEDS[i].rents.map((r,k)=>`<span class="${k+1===lv?'on':''}">${r}</span>`).join('')}</div>`; }
+function propHead(i){ const d=DEEDS[i]; return `<div class="uk">${sw(d.group)}${i+1}. ${esc(d.name)}</div>`; }
+function eventHead(e){ return `<div class="dim">EVENTO</div><div class="uk">${esc(EVENTS[e][0])}</div><div class="txt">${esc(EVENTS[e][1])}</div>`; }
+function fixHtml(){
+  if(!M.code) return '';
+  return `<details><summary class="dim" style="font-size:18px">Non è la carta che hai in mano?</summary>
+    <select id="evFix"><option value="">Scegli la carta giusta…</option>${EVENTS.map((e,k)=>`<option value="${k}">${esc(e[0])}</option>`).join('')}</select></details>`;
+}
+function render(){
+  const L=$('#lcd'); let h='';
+  if(G.phase==='setup'){
+    const n=G.players.filter(p=>p.joined).length;
+    h=`<div class="big">NUOVA PARTITA</div><div class="txt">Ogni giocatore mostri la sua carta banca per partecipare.</div>
+      <div class="players">${G.players.map((p,i)=>`<div class="pl" style="${p.joined?'':'opacity:.35'}">${chip(i)}<span>${p.joined?'GIOCA':'—'}</span></div>`).join('')}</div>
+      <div class="actions">${n>=2?`<button class="act" id="start">Inizia: ${n} ${plural(n,'giocatore','giocatori','giocatori')}, con ${money(1500)}</button>`:`<span class="dim blink">Servono almeno 2 giocatori</span>`}</div>`;
+  } else if(G.phase==='over'){
+    h=`<div class="big">VINCITORE</div><div class="rl">${chip(G.winner[0]?.i)}</div>${G.winner.map((r,k)=>`<div class="rl">${k+1}. ${chip(r.i)} ${money(r.w)}</div>`).join('')}
+      <div class="dim">Soldi più proprietà al prezzo di acquisto.</div>
+      <div class="actions"><button class="act" id="newGame">Nuova partita</button></div>`;
+  } else if(G.debt){
+    const d=G.debt;
+    h=`<div class="big">DEBITO</div><div class="rl">${chip(d.debtor)} → ${chip(d.creditor)}: ancora <b>${money(d.remaining)}</b></div>
+      <div class="txt">Mostra le proprietà di ${esc(pName(d.debtor))}, per cederle (${d.creditor==null?'tornano alla Banca: togli la casa':'lascia la casa e consegna la carta'}).</div>
+      <div class="actions">${ownedBy(d.debtor).map(i=>`<button class="act alt" data-surr="${i}">${esc(pn(i))} ${money(DEEDS[i].price)}</button>`).join('')}</div>`;
+  } else switch(M.k){
+    case 'receipt':
+      h=`<div class="big">${esc(M.title)}</div>${M.lines.map(l=>`<div class="rl">${l}</div>`).join('')}${M.who.length?playersHtml(M.who):''}`; break;
+    case 'undoAsk':
+      h=`<div class="big">ANNULLARE?</div><div class="rl">${G.undo?G.undo.label:''}</div>
+        <div class="actions"><button class="act" data-k="undoYes">Sì, annulla</button><button class="act alt" data-k="exit">No</button></div>`; break;
+    case 'prop': { const i=M.i, pr=G.props[i];
+      h=propHead(i)+(pr.owner==null
+        ? `<div class="big">${money(DEEDS[i].price)}</div><div class="txt">Libera. Mostra una carta banca per comprare o premi «Asta».</div>`
+        : `<div class="rl">Proprietario: ${chip(pr.owner)} · livello ${pr.level}</div><div class="big">Affitto ${money(G.cheap>0?DEEDS[i].rents[0]:rentOf(i))}</div>${levelsHtml(i)}
+           <div class="txt">Mostra la carta banca di chi è arrivato qui. Quella del proprietario alza l’affitto.</div>`)
+        +`<div class="blink dim">Aspetto una carta banca… («Esci» per annullare)</div>`; break; }
+    case 'balance': { const pi=M.pi;
+      h=`<div class="rl">${chip(pi)}</div><div class="big">${money(G.players[pi].bal)}</div><div>Patrimonio ${money(wealth(pi))}</div>
+        ${ownedBy(pi).map(i=>`<div>${sw(DEEDS[i].group)}${esc(pn(i))} · L${G.props[i].level} · ${money(rentOf(i))}</div>`).join('')||'<div class="dim">Nessuna proprietà</div>'}`; break; }
+    case 'go': h=`<div class="big">VIA</div><div>Ricevi ${money(200)}.</div><div class="blink dim">Mostra la tua carta banca…</div>`; break;
+    case 'jail': h=`<div class="big">PRIGIONE</div>${M.who!=null?`<div class="rl">${chip(M.who)}: terzo tentativo senza doppio.</div>`:''}<div>Paga ${money(100)}, per uscire.</div><div class="blink dim">Mostra la tua carta banca…</div>`; break;
+    case 'loc': h=`<div class="big">POSIZIONE</div><div class="txt">Paga ${money(100)} e vai su una proprietà a scelta.</div><div class="blink dim">Mostra la tua carta banca…</div>`; break;
+    case 'locprop': h=(M.e!=null?eventHead(M.e):`<div class="big">POSIZIONE</div><div class="rl">${chip(M.pi)}: sposta la pedina.</div>`)
+      +`<div class="blink dim">Mostra la proprietà dove sei andato…</div>`+(M.e!=null?fixHtml():''); break;
+    case 'locbuy': { const i=M.i, pr=G.props[i], who=M.pi==null?'Il giocatore':pName(M.pi);
+      h=propHead(i)+`<div class="txt">${pr.owner==null?`Compra per ${money(DEEDS[i].price)} o premi «Asta».`:pr.owner===M.pi||M.pi==null?`Se è tua, la tua carta banca alza l’affitto al livello ${Math.min(5,pr.level+1)}.`:`Proprietario: ${esc(pName(pr.owner))}. Non devi fare nulla.`}</div>
+        <div class="blink dim">${esc(who)}: mostra la carta banca o premi «Esci».</div>`; break; }
+    case 'auctionReady': h=propHead(M.i)+`<div class="big">ASTA</div><div class="txt">Offerte di ${money(20)} o ${money(100)}. Dite la cifra ad alta voce. Chi è in prigione non partecipa.</div><div class="actions"><button class="act" data-k="bid">Avvia l’asta</button></div>`; break;
+    case 'auction': h=propHead(M.i)+`<div class="big">${money(M.bid)}</div><div>${'● '.repeat(M.left)}${'○ '.repeat(4-M.left)}</div><div class="actions"><button class="act" data-k="bid">+20</button><button class="act" data-k="bid100">+100</button></div>`; break;
+    case 'auctionPay': h=propHead(M.i)+`<div class="big">VENDUTA ${money(M.bid)}</div><div class="blink dim">Vincitore dell’asta: mostra la carta banca…</div>`; break;
+    case 'event': {
+      const t=M.type, needsBank=['both','perProp','jail'].includes(t);
+      h=eventHead(M.e);
+      if(t==='none'||t==='marathon') h+=`<div class="actions"><button class="act" data-k="exit">Fatto</button></div>`;
+      else if(t==='swap') h+=`<div class="blink dim">${M.picked.length?`Presa: ${esc(pn(M.picked[0]))}. Ora la proprietà dell’altro giocatore…`:'Mostra la tua proprietà…'}</div>`;
+      else if(t==='both') h+=`<div class="blink dim">${M.picked.length?`${esc(pName(M.picked[0]))} riceve i soldi. Ora la carta banca dell’altro…`:'Mostra la prima carta banca…'}</div>`;
+      else h+=`<div class="blink dim">${needsBank?'Mostra la carta banca…':'Mostra la proprietà…'}</div>`;
+      h+=fixHtml(); break; }
+    default: { const n=active().length, last=G.log[0];
+      h=`<div class="eyebrow"><span>Partita in corso</span><span>${n} ${plural(n,'giocatore','giocatori','giocatori')}</span></div>
+        <div class="big">Mostra una carta<span class="blink">▌</span></div>
+        <div class="txt">${view==='b'?'Proprietà, banca o evento. Oppure tocca un angolo: VIA, Prigione, Posizione.':'Oppure premi VIA, Posizione o Prigione.'}</div>
+        ${G.cheap>0?`<div class="rl">Maratona: ancora ${G.cheap} ${plural(G.cheap,'affitto','affitti','affitti')} al livello 1</div>`:''}
+        <div class="narrow">${playersHtml()}</div>
+        ${last?`<div class="sep"></div><div class="dim" style="font-size:.7em">ULTIMA OPERAZIONE</div><div class="rl">${esc(last)}</div>`:''}`; }
+  }
+  L.innerHTML=h;
+  const st=$('#start'); if(st) st.onclick=startGame;
+  const ng=$('#newGame'); if(ng) ng.onclick=newGameSamePlayers;
+  L.querySelectorAll('[data-surr]').forEach(b=>b.onclick=()=>surrender(+b.dataset.surr));
+  L.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>key(b.dataset.k));
+  const fx=$('#evFix'); if(fx) fx.onchange=()=>{ if(fx.value!=='') fixEvent(M.code, +fx.value); };
+  // keys that only make sense right now look lit; the rest stay pressable (they explain themselves with a toast)
+  const canUndo=!!(G.undo&&!G.debt&&G.phase==='play');
+  $('#undoLbl').textContent = canUndo ? G.undo.label.replace(/<[^>]+>/g,'') : 'niente';
+  $('#undoKey').classList.toggle('dim', !canUndo);
+  $('#kAuction').classList.toggle('dim', !((M.k==='prop'||M.k==='locbuy') && G.props[M.i].owner==null));
+  $('#kBid').classList.toggle('dim', !(M.k==='auctionReady'||M.k==='auction'));
+  $('#log').innerHTML=G.log.map(t=>`<div>${esc(t)}</div>`).join('')||'<div>Nessun evento.</div>';
+  $('#ticker').textContent=G.log[0]||'Nessun evento.';
+  renderScore(); renderBoard();
+}
+// The property on screen right now, lit up on the board.
+const shownProp = () => ['prop','locbuy','auctionReady','auction','auctionPay'].includes(M.k) ? M.i : null;
+// Players the screen is about right now, lit up among the players.
+function shownPlayers(){
+  if(G.debt) return [G.debt.debtor, G.debt.creditor];
+  if(M.k==='receipt') return M.who;
+  if(M.k==='balance' || M.k==='locprop' || M.k==='locbuy') return [M.pi];
+  if(M.k==='prop') return [G.props[M.i].owner];
+  return [];
+}
+// Token pictures: car, helicopter, yacht, jet (Bank cards 0001..0004).
+const TOKEN_SVG=[
+  '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+  '<path d="M3 4h18M12 4v4"/><path d="M5 12a4 4 0 0 1 4-4h5a4 4 0 0 1 0 8H9a4 4 0 0 1-4-4z"/><path d="M18 12h4V9"/><path d="M9 20h7M10 16v4M15 16v4"/>',
+  '<path d="M22 18H2a4 4 0 0 0 4 4h12a4 4 0 0 0 4-4Z"/><path d="M21 14 10 2 3 14h18Z"/><path d="M10 2v16"/>',
+  '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>'];
+const ICON_BARS='<svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></svg>';
+// Табло: big balances everyone at the table can read, plus Jail controls.
+function renderScore(){
+  const box=$('#score'), list=G.players.map((p,i)=>i).filter(i=>G.players[i].joined), lit=shownPlayers();
+  if(!list.length){ box.innerHTML='<p class="note">Mostrate le carte banca per partecipare.</p>'; return; }
+  box.innerHTML=list.map(i=>{ const p=G.players[i], own=ownedBy(i), n=own.length, play=G.phase==='play'&&!p.out;
+    return `<div class="tile ${p.out?'out':''} ${p.jail?'injail':''} ${lit.includes(i)?'hl':''}" data-p="${i}" style="--pc:var(--p${i})">
+      <div class="thead"><span class="tok"><svg class="i" viewBox="0 0 24 24">${TOKEN_SVG[i]}</svg></span>
+        <span class="tname">${esc(p.name)}${p.out?' · bancarotta':''}</span>
+        ${p.jail?'<span class="tchip">In prigione</span>':play?`<button class="tjail" data-jail="${i}" aria-label="In prigione" title="In prigione">${ICON_BARS}<span>In prigione</span></button>`:''}</div>
+      <div class="tbal">${money(p.bal)}</div>
+      <div class="tsub">${p.jail?'in prigione · ':''}<span class="tn">${n} ${plural(n,'proprietà','proprietà','proprietà')} · </span>patrimonio ${money(wealth(i))}</div>
+      <div class="tdeeds">${own.map(k=>`<span class="dchip ${['lblue','yellow'].includes(DEEDS[k].group)?'lt':''}" style="--g:var(${GROUPS[DEEDS[k].group]})" title="${esc(pn(k))} · livello ${G.props[k].level}">${k+1}</span>`).join('')}</div>
+      ${play&&p.jail?`<div class="tact"><button data-miss="${i}">Niente doppio · ${p.tries||0}/3</button><button class="pri" data-free="${i}">Doppio: esci</button></div>`:''}
+    </div>`; }).join('');
+  box.querySelectorAll('[data-jail]').forEach(b=>b.onclick=()=>sendToJail(+b.dataset.jail));
+  box.querySelectorAll('[data-free]').forEach(b=>b.onclick=()=>freeByDouble(+b.dataset.free));
+  box.querySelectorAll('[data-miss]').forEach(b=>b.onclick=()=>missedDouble(+b.dataset.miss));
+}
+// Short names for the small board squares; the full name is in the tooltip and on the screen.
+const SHORT=['Vicolo Corto', 'Vicolo Stretto', 'Bastioni Gran Sasso', 'Viale Monterosa', 'Viale Vesuvio', 'Via Accademia', 'Corso Ateneo', 'Piazza Università', 'Via Verdi', 'Corso Raffaello', 'Piazza Dante', 'Via Marco Polo', 'Corso Magellano', 'Largo Colombo', 'Viale Costantino', 'Viale Traiano', 'Corso Giulio Cesare', 'Via Roma', 'Corso Impero', 'Largo Augusto', 'Viale dei Giardini', 'Parco della Vittoria'];
+function squareHtml(i, hi){
+  const d=DEEDS[i], p=G.props[i], own=p.owner!=null;
+  return `<div class="bt ${own?'':'free'} ${i===hi?'hi':''}" style="--g:var(${GROUPS[d.group]})${own?`;--pc:var(--p${p.owner})`:''}" title="${i+1}. ${esc(d.name)}${own?' · '+esc(pName(p.owner))+' · livello '+p.level:''}">
+    <i></i><div class="bb"><div class="bn"><b>${i+1}</b> ${esc(SHORT[i]||d.name)}</div>
+    <div class="bf"><span class="own"></span>${[1,2,3,4,5].map(n=>`<span class="pp ${own&&n<=p.level?'on':''}"></span>`).join('')}<span class="ba">${money(own?rentOf(i):d.price)}</span></div></div></div>`;
+}
+// Поле: every property with its owner and house level, to check the board against the app.
+// View A lists it by board side; view B lays it round the edge of the screen like the real board.
+function renderBoard(){
+  const hi=shownProp(), side=([a,b])=>Array.from({length:b-a+1},(_,k)=>a+k), sq=list=>list.map(i=>squareHtml(i,hi)).join('');
+  $('#board').innerHTML=SIDES.map(s=>`<div class="bside">${sq(side(s))}</div>`).join('');
+  $('#rsBottom').innerHTML=sq(side(SIDES[0]).reverse());   // from VIA (bottom right) towards the Jail
+  $('#rsLeft').innerHTML=sq(side(SIDES[1]).reverse());
+  $('#rsTop').innerHTML=sq(side(SIDES[2]));
+  $('#rsRight').innerHTML=sq(side(SIDES[3]));
+}
+// After a game ends: back to the start screen with the same players already joined.
+function newGameSamePlayers(){
+  const joined=G.players.map(p=>p.joined); G=freshGame(); G.players.forEach((p,i)=>p.joined=joined[i]);
+  log('Nuova partita. Gli stessi giocatori sono già dentro.'); S.ok(); save(); setMode({k:'idle'});
+}
+function startGame(){
+  G.players.forEach(p=>{ if(p.joined){ p.bal=1500; p.tries=0; } }); G.phase='play'; log(`Partita iniziata. Ognuno riceve ${money(1500)}.`); S.cash(); save(); setMode({k:'idle'});
+  say('start');
+}
+
+/* ---------- ручні картки та налаштування ---------- */
+function renderManual(){
+  const b=[...TOKENS.map((t,i)=>`<button class="cardbtn" data-c="B${i+1}"><i style="background:var(--fg)"></i>${t} · Banca</button>`),
+    ...DEEDS.map((d,i)=>`<button class="cardbtn" data-c="P${i+1}"><i style="background:var(${GROUPS[d.group]})"></i>${i+1}. ${esc(d.name)}</button>`),
+    ...EVENTS.map((e,i)=>`<button class="cardbtn" data-c="E${i+1}"><i style="background:var(--muted)"></i>${esc(e[0])}</button>`)];
+  $('#manual').innerHTML=b.join('');
+  $('#manual').querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{ closeSheet(); onCard(x.dataset.c); });
+}
+function renderDeeds(){
+  $('#deeds').innerHTML=`<tr><th>#</th><th>Proprietà</th><th>Prezzo</th>${[1,2,3,4,5].map(n=>`<th>L${n}</th>`).join('')}</tr>`+
+    DEEDS.map((d,i)=>`<tr><td>${i+1}</td><td>${sw(d.group)}${esc(d.name)}</td><td><input id="pr${i}" type="number" step="10" value="${d.price}"></td>
+      ${d.rents.map((r,k)=>`<td><input id="r${i}_${k}" type="number" step="10" value="${r}"></td>`).join('')}</tr>`).join('');
+  $('#deeds').oninput=e=>{ const id=e.target.id; let m;
+    if(m=/^pr(\d+)$/.exec(id)) DEEDS[+m[1]].price=+e.target.value||0;
+    else if(m=/^r(\d+)_(\d)$/.exec(id)) DEEDS[+m[1]].rents[+m[2]]=+e.target.value||0;
+    save(); };
+}
+
+/* ---------- bar-code decoder ----------
+   Each card has a white strip with 5 slots for black bars. A bar sits in the left (L) or right (R) position of a
+   slot; R is 0.075 strip-widths further right, slots are 0.2 apart, bars are 0.105 wide. The middle slot always
+   holds the marker: a bar with a tab across the top that covers both positions, so it's 0.18 wide.
+   The marker gives orientation (tab side) and its own L/R; bar height (about 0.38 strip-widths) gives the scale.
+   Only same-kind edges are compared (left with left), so blur and lighting don't shift the result. */
+const OFF=.075, PITCH=.2, BAR_H=.38;
+let PAPER_MIN=.65;   // darkest 'paper' spot must be at least this bright relative to the strip's paper
+let PAPER_TINT=25;   // ...and no more colourful (skin is orange-pink, card paper is neutral)
+const SLOTS=[]; for(const j of [-2,-1,1,2]) for(const [s,off] of [['L',0],['R',OFF]]) SLOTS.push([j,s,j*PITCH+off]);
+function otsu(g){
+  const h=new Uint32Array(256); for(let i=0;i<g.length;i++) h[g[i]]++;
+  let sum=0; for(let i=0;i<256;i++) sum+=i*h[i];
+  let sB=0,wB=0,best=0,t=128; const tot=g.length;
+  for(let i=0;i<256;i++){ wB+=h[i]; if(!wB) continue; const wF=tot-wB; if(!wF) break; sB+=i*h[i];
+    const mB=sB/wB, mF=(sum-sB)/wF, b=wB*wF*(mB-mF)*(mB-mF); if(b>best){best=b;t=i;} }
+  return t;
+}
+function components(bin,W,H){
+  const lab=new Int32Array(W*H), st=new Int32Array(W*H), comps=[]; let id=0;
+  for(let p=0;p<W*H;p++){
+    if(!bin[p]||lab[p]) continue; id++; let sp=0; st[sp++]=p; lab[p]=id;
+    let x0=W,x1=0,y0=H,y1=0,n=0, mx=0,my=0,mxx=0,myy=0,mxy=0;
+    while(sp){ const q=st[--sp], x=q%W, y=(q-x)/W; n++; mx+=x; my+=y; mxx+=x*x; myy+=y*y; mxy+=x*y;
+      if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
+      if(x>0&&bin[q-1]&&!lab[q-1]){lab[q-1]=id;st[sp++]=q-1;}
+      if(x<W-1&&bin[q+1]&&!lab[q+1]){lab[q+1]=id;st[sp++]=q+1;}
+      if(y>0&&bin[q-W]&&!lab[q-W]){lab[q-W]=id;st[sp++]=q-W;}
+      if(y<H-1&&bin[q+W]&&!lab[q+W]){lab[q+W]=id;st[sp++]=q+W;} }
+    const w=x1-x0+1, h=y1-y0+1, cx=mx/n, cy=my/n, vxx=mxx/n-cx*cx, vyy=myy/n-cy*cy, vxy=mxy/n-cx*cy;
+    comps.push({id,x0,x1:x1+1,y0,y1:y1+1,w,h,n,fill:n/(w*h),vxx,vyy,vxy});
+  }
+  return {lab,comps};
+}
+function decodeGray(g,W,H,raw,unseen,sat){   // unseen: pixels the camera never saw; sat: colourfulness per pixel
+  // threshold a little darker than Otsu so the thin white gaps between neighbouring bars survive blur
+  const t0=otsu(g); let ds=0, dn=0; for(let i=0;i<W*H;i++) if(g[i]<t0){ ds+=g[i]; dn++; }
+  const t=dn ? (ds/dn)+.7*(t0-ds/dn) : t0;
+  const bin=new Uint8Array(W*H); for(let i=0;i<W*H;i++) bin[i]=g[i]<t?1:0;
+  const {lab,comps}=components(bin,W,H);
+  const cand=comps.filter(c=>c.h>=12 && c.h>1.3*c.w && c.fill>.5 && c.w>=3);
+  let found=null;
+  for(const a of cand){
+    const r=a.w/a.h; if(r<.3||r>.75) continue;                      // marker is about twice as tall as wide (less when seen at an angle)
+    const cy=(a.y0+a.y1)/2;
+    const near=cand.filter(c=>c!==a && Math.abs(c.h-a.h)<.22*a.h && Math.abs((c.y0+c.y1)/2-cy)<.15*a.h
+      && Math.abs((c.x0+c.x1)/2-(a.x0+a.x1)/2)<a.w*3.4);
+    const others=near.filter(c=>c.w>.4*a.w && c.w<.85*a.w);
+    const pairs=near.filter(c=>c.fill>.8 && c.w>=1.1*a.w && c.w<1.7*a.w);   // two touching bars seen as one
+    if(near.length>others.length+pairs.length) continue;              // a bar-sized blob we can't explain: don't guess
+    // orientation: the tab end is dark across the marker's whole width
+    const band=Math.max(2,Math.round(a.h*.12)); let top=0, bot=0;
+    for(let y=a.y0;y<a.y1;y++) for(let x=a.x0;x<a.x1;x++){ if(lab[y*W+x]!==a.id) continue;
+      if(y<a.y0+band) top++; if(y>=a.y1-band) bot++; }
+    const flip=bot>top;
+    // extent of the marker's bar part (away from the tab)
+    const ly0=flip?a.y0+Math.round(a.h*.1):a.y0+Math.round(a.h*.45), ly1=flip?a.y0+Math.round(a.h*.55):a.y0+Math.round(a.h*.9);
+    let bx0=a.x1, bx1=a.x0;
+    for(let y=ly0;y<ly1;y++){ let cnt=0, rx0=a.x1, rx1=a.x0;
+      for(let x=a.x0;x<a.x1;x++) if(lab[y*W+x]===a.id){ cnt++; if(x<rx0)rx0=x; if(x+1>rx1)rx1=x+1; }
+      if(cnt){ bx0=Math.min(bx0,rx0); bx1=Math.max(bx1,rx1); } }
+    if(bx1<=bx0) continue;
+    // work in "oriented" coordinates: mirror x when the card is upside down
+    const o = flip ? (x0,x1)=>[-x1,-x0] : (x0,x1)=>[x0,x1];
+    const [A0,A1]=o(a.x0,a.x1), [B0,B1]=o(bx0,bx1);
+    const side = (B0-A0) > (A1-B1) ? 'R' : 'L';                      // bar part sits away from the notch
+    const sH0 = a.h/BAR_H;                                           // bar height is about 0.38 strip-widths
+    const bw=a.w*.105/.18, lefts=others.map(c=>o(c.x0,c.x1)[0]);
+    for(const c of pairs){ const [p0,p1]=o(c.x0,c.x1); lefts.push(p0, p1-bw); }
+    const rel = x => x-B0;                                            // distance from the marker's own bar (left edges)
+    const mOff = side==='R' ? OFF : 0;                                // marker bar position within slot 0
+    // A card tilted towards or away from the camera looks squashed, so bar height alone can't give the size.
+    // Try several sizes; every candidate must pass the full strip check, and two different answers mean "don't guess".
+    const sW = (B1-B0)/.105, guesses=[1,.9,.8,.7,1.12,1.25,1.4].map(f=>sH0*f); if(Math.abs(sW/sH0-1)>.08) guesses.push(sW);
+    const codesHere=new Set();
+    for(const sH of guesses){
+    const slots={}; let ok=true; const fitPts=[];
+    for(const x of lefts){ const d=rel(x)/sH+mOff; let e=9,bj,bs,bg;
+      for(const [j,sd,gp] of SLOTS){ const q=Math.abs(d-gp); if(q<e){e=q;bj=j;bs=sd;bg=gp;} }
+      if(slots[bj]) ok=false; slots[bj]=bs; fitPts.push([rel(x), bg-mOff]); }
+    if(!ok) continue;
+    let num=0, den=0; for(const [px,gd] of fitPts){ num+=px*gd; den+=gd*gd; }
+    const sFit = den ? num/den : sH;
+    if(sFit<sH*.88 || sFit>sH*1.12) continue;
+    let mx=0; for(const [px,gd] of fitPts) mx=Math.max(mx, Math.abs(px/sFit-gd));
+    if(mx>.022) continue;
+    const code=[-2,-1,0,1,2].map(j=>j?(slots[j]||'.'):side).join('');
+    // Final check: re-draw the code and compare with the picture. In every slot, sample the part only an L bar
+    // covers, the part both cover, and the part only an R bar covers, across the middle of the bars.
+    const base = B0 - mOff*sFit, yA=a.y0+Math.round(a.h*.3), yB=a.y0+Math.round(a.h*.7);
+    let zMean=0, zSat=0;                                              // brightness and colourfulness of the last zone sampled
+    const zone = (u0,u1) => { let dk=0, n=0, sum=0, ss=0;
+      for(let u=u0; u<=u1+1e-9; u+=(u1-u0)/4){ const xo=base+u*sFit, xi=Math.round(flip?-xo:xo);
+        if(xi<0||xi>=W) return -1;
+        for(let y=yA;y<=yB;y+=Math.max(1,Math.round((yB-yA)/6))){ if(unseen&&unseen[y*W+xi]) return -1; n++; sum+=g[y*W+xi]; if(sat) ss+=sat[y*W+xi]; if(bin[y*W+xi]) dk++; } }
+      zMean=sum/n; zSat=ss/n; return dk/n; };
+    let verified=true; const whites=[];
+    for(let j=-2;j<=2 && verified;j++){
+      const st=code[j+2], x=j*PITCH, want = st==='L'?[1,1,0] : st==='R'?[0,1,1] : [0,0,0];
+      [[x+.015,x+.055],[x+.085,x+.095],[x+.125,x+.165]].forEach(([u0,u1],k)=>{
+        const f=zone(u0,u1); if(f<0){ verified=false; return; }
+        if(want[k]? f<.6 : f>.25) verified=false;
+        if(!want[k]) whites.push([zMean,zSat]); });
+    }
+    // the card's white margin must be visible just beyond both ends of the code
+    if(verified){ for(const [u0,u1] of [[-2*PITCH-.04,-2*PITCH-.012],[2*PITCH+.192,2*PITCH+.22]]){
+      const f=zone(u0,u1); if(f<0||f>.25) verified=false; else whites.push([zMean,zSat]); } }
+    // Every place the code calls "paper" must really be as bright as the card's paper. A thumb, a shadow or
+    // anything else lying over the strip is lighter than ink but darker than paper; then don't guess.
+    if(verified && whites.length){
+      const br=whites.map(w=>w[0]).sort((x,y)=>x-y), paper=br[Math.floor(br.length*.8)];
+      decodeGray.paperRatio=br[0]/paper; if(br[0] < paper*PAPER_MIN) verified=false;
+      if(sat){ const st=whites.map(w=>w[1]).sort((x,y)=>x-y), neutral=st[Math.floor(st.length/2)];
+        decodeGray.tint=st[st.length-1]-neutral; if(decodeGray.tint > PAPER_TINT) verified=false; } }
+    if(!verified) continue;
+    if(!raw && !CODES[code]) continue;
+    codesHere.add(code);
+    }
+    if(codesHere.size!==1) continue;
+    const code=[...codesHere][0];
+    if(!found || others.length>found.n) found={code,n:others.length};
+  }
+  if(found) return found.code;
+  // no read: report how much the bar-shaped blobs lean, so the caller can straighten the picture
+  const ang=[];
+  for(const c of comps){ if(c.n<40) continue;
+    const tr=c.vxx+c.vyy, det=c.vxx*c.vyy-c.vxy*c.vxy, l1=tr/2+Math.sqrt(Math.max(0,tr*tr/4-det)), l2=tr-l1;
+    if(l2<=0 || l1/l2<5) continue;                                    // keep long thin shapes (bars)
+    let t=.5*Math.atan2(2*c.vxy, c.vxx-c.vyy)*180/Math.PI;          // long axis angle from horizontal
+    t = t>0 ? t-90 : t+90;                                           // lean away from vertical
+    if(Math.abs(t)<45) ang.push(t); }
+  if(ang.length<2) return null;
+  ang.sort((x,y)=>x-y); decodeGray.skew=ang[ang.length>>1];
+  return null;
+}
+// Rotate the picture. Corners that come from outside the camera's view are filled white so they don't form
+// blobs, and flagged in a mask so the strip check never mistakes them for the card's white paper.
+function rotateGray(g,W,H,deg){
+  const o=new Uint8Array(W*H).fill(255), m=new Uint8Array(W*H).fill(1), c=Math.cos(deg*Math.PI/180), s=Math.sin(deg*Math.PI/180), cx=W/2, cy=H/2;
+  for(let y=0;y<H;y++){ const dy=y-cy; for(let x=0;x<W;x++){ const dx=x-cx, sx=Math.round(cx+c*dx-s*dy), sy=Math.round(cy+s*dx+c*dy);
+    if(sx>=0&&sx<W&&sy>=0&&sy<H){ o[y*W+x]=g[sy*W+sx]; m[y*W+x]=0; } } }
+  o.unseen=m; return o;
+}
+function decodeStraightened(g,W,H,raw,sat){
+  decodeGray.skew=0; let c=decodeGray(g,W,H,raw,null,sat); if(c) return c;
+  const sk=decodeGray.skew; if(Math.abs(sk)<1.5) return null;
+  for(const d of [0,3,-3]){ const r=rotateGray(g,W,H,sk+d); c=decodeGray(r,W,H,raw,r.unseen,sat&&rotateGray(sat,W,H,sk+d)); if(c) return c; }   // the measured lean can be 1–2° off
+  return null;
+}
+function decodeFrameGray(g,W,H,raw,sat){
+  let c=decodeStraightened(g,W,H,raw,sat); if(c) return c;
+  const turn=a=>{ if(!a) return a; const t=new Uint8Array(W*H); for(let y=0;y<H;y++) for(let x=0;x<W;x++) t[x*H+(H-1-y)]=a[y*W+x]; return t; };   // card turned sideways: rotate 90°
+  return decodeStraightened(turn(g),H,W,raw,turn(sat));
+}
+
+/* ---------- камера ---------- */
+const cardName = id => { const t=id[0], n=+id.slice(1)-1; return t==='B'?`${TOKENS[n]} · Carta banca`:t==='P'?`${n+1}. ${DEEDS[n].name}`:EVENTS[n][0]; };
+let stream=null, scanning=false, lastSeen=null, seenCount=0, missCount=0, fired=null;
+const work=document.createElement('canvas'), wx=work.getContext('2d',{willReadFrequently:true});
+const GUIDE={x:.08,y:.12,w:.84,h:.76};
+const status = t => { $('#rstat').textContent=t; };
+// The reading area is a fixed part of the whole camera picture, so the preview can be any size.
+function grabGray(deg){
+  const v=$('#vid'); if(!stream || v.readyState<2 || !v.videoWidth) return null;
+  const vw=v.videoWidth, vh=v.videoHeight;
+  const rx=GUIDE.x*vw, ry=GUIDE.y*vh, rw=GUIDE.w*vw, rh=GUIDE.h*vh;
+  const W=Math.min(560,Math.round(rw)), H=Math.round(W*rh/rw);
+  work.width=W; work.height=H; wx.save();
+  if(deg){ wx.translate(W/2,H/2); wx.rotate(deg*Math.PI/180); wx.translate(-W/2,-H/2); }   // straighten a tilted card
+  wx.drawImage(v,rx,ry,rw,rh,0,0,W,H); wx.restore();
+  const d=wx.getImageData(0,0,W,H).data, g=new Uint8Array(W*H), sat=new Uint8Array(W*H);
+  for(let i=0;i<W*H;i++){ const r=d[i*4], gg=d[i*4+1], b=d[i*4+2];
+    g[i]=(r*77+gg*150+b*29)>>8; sat[i]=Math.max(r,gg,b)-Math.min(r,gg,b); }                // colourfulness: 0 for white/grey/black
+  return {g,W,H,sat};
+}
+const CAM_OFF='Accendi la fotocamera';
+async function startCam(){
+  if(!navigator.mediaDevices?.getUserMedia){ status('La fotocamera richiede HTTPS. Usa le carte a mano.'); return; }
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}},audio:false});
+    $('#reader').classList.toggle('front', facing==='user');
+    const v=$('#vid'); v.srcObject=stream; await v.play(); $('#camoff').hidden=true;
+    if(v.videoWidth) $('#reader').style.aspectRatio=`${v.videoWidth}/${v.videoHeight}`;   // show the whole picture, so the frame matches the reading area
+    status('Non coprire il codice con le dita.'); camState(true);
+    const tr=stream.getVideoTracks()[0]; $('#btnTorch').style.visibility=tr.getCapabilities?.().torch?'visible':'hidden';
+    torch=false; $('#btnTorch').setAttribute('aria-pressed','false');
+    scanning=true; loop(++loopGen); store.set('cam',true);
+    try{ await navigator.wakeLock?.request('screen'); }catch(e){}
+  }catch(e){ status('Fotocamera bloccata. Consenti l’accesso o usa le carte a mano.'); }
+}
+function stopCam(){ camState(false); $('#btnTorch').style.visibility='hidden'; scanning=false; stream?.getTracks().forEach(t=>t.stop()); stream=null; $('#camoff').hidden=false; $('#camoff').textContent=CAM_OFF; store.set('cam',false); }
+// Back or front camera; the choice is remembered on this device.
+let facing=store.get('facing','environment');
+const syncFlip=()=>{ const b=$('#btnFlip'); b.title=b.ariaLabel=facing==='user'?'Fotocamera posteriore':'Fotocamera frontale'; };
+function camState(on){ $('#btnCam').setAttribute('aria-pressed',String(on)); $('#rled').classList.toggle('on',on); $('#rledt').textContent=on?'Lettore pronto':'Fotocamera spenta'; }
+async function flipCam(){
+  facing = facing==='user' ? 'environment' : 'user'; store.set('facing',facing); syncFlip();
+  if(stream){ scanning=false; stream.getTracks().forEach(t=>t.stop()); stream=null; await startCam(); }
+  toast(facing==='user'?'Fotocamera frontale':'Fotocamera posteriore');
+}
+let torch=false;
+async function toggleTorch(){ try{ torch=!torch; await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch}]}); $('#btnTorch').setAttribute('aria-pressed',String(torch)); }catch(e){ torch=false; toast('Questa fotocamera non ha la torcia'); } }
+// The decoder straightens tilted and rotated cards itself, so one look per frame is enough.
+function readFrame(){ const f=grabGray(0); return f ? {f, code:decodeFrameGray(f.g,f.W,f.H,false,f.sat)} : {f:null}; }
+let loopGen=0;   // one reading loop at a time, even after switching cameras
+function loop(gen){
+  if(!scanning || gen!==loopGen) return;
+  const {f,code}=readFrame();
+  if(f){
+    if(code){
+      missCount=0; seenCount = code===lastSeen ? seenCount+1 : 1; lastSeen=code;
+      // fire once per "tap": the same code twice in a row, and the card must leave before it fires again
+      if(seenCount===2 && fired!==code){
+        fired=code; const id=CODES[code];
+        $('#reader').classList.add('hit'); setTimeout(()=>$('#reader').classList.remove('hit'),400); navigator.vibrate?.(40);
+        $('#rlast').textContent='✓ '+cardName(id); onCard(id, code);
+      }
+    } else if(++missCount>=4){ fired=null; lastSeen=null; seenCount=0; }
+  }
+  setTimeout(()=>requestAnimationFrame(()=>loop(gen)),90);
+}
+// iOS stops the camera when the app goes to the background; restart it on return.
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible' && store.get('cam',false) && (!stream || stream.getVideoTracks().every(t=>t.readyState==='ended'))){ stream=null; startCam(); }
+});
+
+/* ---------- запуск ---------- */
+$('#keys').onclick=$('#ring').onclick=e=>{ const b=e.target.closest('[data-k]'); if(b) key(b.dataset.k); };
+$('#reader').onclick=()=>{ if(!stream) startCam(); };
+$('#btnCam').onclick=()=>stream?stopCam():startCam();
+$('#btnTorch').onclick=toggleTorch;
+$('#btnFlip').onclick=flipCam;
+const ICON_SOUND_ON='<svg class="i" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+const ICON_SOUND_OFF='<svg class="i" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+const syncSound=()=>{ const b=$('#btnSound'); b.innerHTML=soundOn?ICON_SOUND_ON:ICON_SOUND_OFF; b.setAttribute('aria-pressed',String(soundOn)); b.title=b.ariaLabel=soundOn?'Audio attivo':'Audio spento'; };
+$('#btnSound').onclick=()=>{ soundOn=!soundOn; store.set('sound',soundOn); syncSound(); S.ok(); };
+function syncVoice(){ const o=$('#optVoice'); if(!o) return; o.checked=voiceOn; o.disabled=!CLIPS.size; }
+$('#optVoice').onchange=e=>{ voiceOn=e.target.checked; store.set('voice',voiceOn); if(voiceOn) say('voiceon'); };
+// iOS only lets a page make sound after a tap: wake the audio on every touch (it can fall asleep in the background)
+addEventListener('pointerdown',()=>{ try{ const c=audioCtx(), b=c.createBuffer(1,1,22050), src=c.createBufferSource(); src.buffer=b; src.connect(c.destination); src.start(); }catch(e){} });
+syncVoice();
+$('#btnNew').onclick=()=>{ $('#confirmNew').hidden=false; };
+$('#btnNewNo').onclick=()=>{ $('#confirmNew').hidden=true; };
+$('#btnNewYes').onclick=()=>{ G=freshGame(); $('#confirmNew').hidden=true; save(); setMode({k:'idle'}); };
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* ---------- вигляд і меню ---------- */
+// Two views of the same controls: "a" terminal, "b" board. The choice is remembered on this device.
+let view=document.documentElement.dataset.view==='b'?'b':'a';
+function setView(v){
+  view=v; document.documentElement.dataset.view=v; store.set('view',v);
+  document.querySelectorAll('.seg [data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)));
+  document.querySelector('meta[name="theme-color"]').content = v==='b' ? '#123a2c' : '#1b1918';
+  render();
+}
+document.querySelectorAll('.seg [data-view]').forEach(b=>b.onclick=()=>{ S.tick(); setView(b.dataset.view); });
+// Log, manual cards and settings live in a side sheet so the main screen never scrolls.
+const sheet=$('#sheet');
+function openSheet(tab){
+  sheet.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
+  sheet.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==tab);
+  if(!sheet.open) sheet.showModal(); sheet.scrollTop=0;
+}
+function closeSheet(){ if(sheet.open) sheet.close(); }
+document.querySelectorAll('[data-sheet]').forEach(b=>b.onclick=()=>openSheet(b.dataset.sheet));
+sheet.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openSheet(b.dataset.tab));
+$('#sheetClose').onclick=closeSheet;
+sheet.addEventListener('click',e=>{ if(e.target===sheet && e.clientX<sheet.getBoundingClientRect().left) closeSheet(); });   // tap on the dimmed backdrop
+syncSound(); syncFlip(); renderManual(); renderDeeds(); setView(view);
+if(store.get('cam',false)) startCam();
+
+// Audio: sblocco al primo tocco e suoni personali salvati solo su questo telefono.
+try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
+addEventListener('pointerdown',()=>{ try{ audioCtx(); }catch(e){} },true);
+(()=>{ const nomi={beep:'Carta letta',ok:'Conferma',cash:'Soldi',bad:'Errore',fanfare:'Vittoria',tick:'Asta'}, base={...S}, buf={};
+let db; const req=indexedDB.open('suoniBanca',1); req.onupgradeneeded=()=>req.result.createObjectStore('s');
+const carica=async(k,blob)=>{ buf[k]=await audioCtx().decodeAudioData(await blob.arrayBuffer()); };
+req.onsuccess=()=>{ db=req.result; for(const k in nomi){ const r=db.transaction('s').objectStore('s').get(k); r.onsuccess=()=>r.result&&carica(k,r.result).catch(()=>{}); } };
+for(const k in nomi) S[k]=()=>{ if(!soundOn) return; if(!buf[k]) return base[k](); const c=audioCtx(), n=c.createBufferSource(); n.buffer=buf[k]; n.connect(c.destination); n.start(); };
+const box=document.createElement('details'); box.innerHTML='<summary>I miei suoni</summary>';
+for(const k in nomi){ const l=document.createElement('p'), i=document.createElement('input'); i.type='file'; i.accept='audio/*';
+  i.onchange=async()=>{ const f=i.files[0]; if(!f) return; try{ await carica(k,f); db&&db.transaction('s','readwrite').objectStore('s').put(f,k); S[k](); }catch(e){ toast('File audio non leggibile'); } };
+  l.append(nomi[k]+' ',i); box.append(l); }
+const v=[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Voce italiana'));
+if(v) v.after(box); else document.body.append(box); })();
+// Opzioni di partita, scambi e gestione.
+(()=>{
+const opts=()=>G.opts||(G.opts=store.get('opts',{trade:false,last:false}));
+const css=document.createElement('style'); css.textContent='#tbar{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:41}#tp{position:fixed;inset:0;z-index:50;overflow:auto;padding:16px;background:#14201a;color:#f7f5ef}#tp button,#tbar{font:600 16px system-ui;padding:10px 14px;margin:4px;border:0;border-radius:6px;background:#c4202b;color:#fff}#tp select,#tp input[type=number]{font-size:16px;padding:8px;width:100%}#tp label{display:block;padding:4px}[hidden]{display:none!important}.toast{z-index:60!important}'; document.head.append(css);
+const el=(tag,id)=>{const e=document.createElement(tag); e.id=id; e.hidden=true; document.body.append(e); return e;};
+const btn=document.getElementById('tbtn'), tp=el('div','tp'), bar=el('button','tbar');
+let T=null, back=null;
+const h=i=>esc(pName(i));
+function side(k){ const i=T.p[k];
+  return `<select data-p="${k}">${active().map(j=>`<option value="${j}" ${j===i?'selected':''}>${h(j)} (${money(G.players[j].bal)})</option>`).join('')}</select>`
+  +ownedBy(i).map(n=>`<label><input type="checkbox" data-k="${k}" value="${n}" ${T.d[k].includes(n)?'checked':''}> ${esc(pn(n))}, livello ${G.props[n].level}</label>`).join('')
+  +`<input type="number" min="0" data-m="${k}" value="${T.m[k]||''}" placeholder="Soldi che dà">`; }
+function draw(){
+  const list=active().map(i=>`<h3>${h(i)}: ${money(G.players[i].bal)}</h3>`+ownedBy(i).sort((a,b)=>a-b).map(n=>`<div>${esc(pn(n))}, liv. ${G.props[n].level}, affitto ${money(rentOf(n))} <button data-sell="${n}">${T.sell===n?'Tocca ancora: vendi':'Vendi'} a ${money(DEEDS[n].price)}</button></div>`).join('')).join('');
+  tp.innerHTML=`<button data-a="close">Chiudi</button>${back?'<button data-a="undo">Annulla ultimo scambio</button>':''}<h2>Scambio</h2>${side(0)}<h3>in cambio di</h3>${side(1)}<button data-a="go">Conferma con le carte banca</button><h2>Gestione</h2>${list}`; }
+function close(){ const w=T&&T.ok; T=null; tp.hidden=bar.hidden=true; if(w) render(); }
+btn.onclick=()=>{ if(G.debt||/auc/i.test(M.k)) return toast('Prima chiudi il debito o l’asta'); const a=active(); T={p:[a[0],a[1]],d:[[],[]],m:[0,0],ok:null}; draw(); tp.hidden=false; };
+bar.onclick=close;
+tp.onchange=e=>{ const t=e.target, d=t.dataset;
+  if(d.p!=null){ const k=+d.p; T.p[k]=+t.value; T.d[k]=[]; draw(); }
+  if(d.k!=null){ const k=+d.k; T.d[k]=[...tp.querySelectorAll(`[data-k="${k}"]:checked`)].map(x=>+x.value); }
+  if(d.m!=null) T.m[+d.m]=Math.floor(+t.value)||0; };
+const snapT=()=>JSON.stringify([G.players,G.props,G.bonus]);
+tp.onclick=e=>{ const d=e.target.dataset;
+  if(d.a==='close') return close();
+  if(d.a==='undo'){ if(back.after!==snapT()){ back=null; toast('Il gioco è andato avanti: non si può più annullare'); }
+    else { [G.players,G.props,G.bonus]=JSON.parse(back.before); back=null; log('Scambio annullato'); save(); render(); } return draw(); }
+  if(d.sell!=null){ const n=+d.sell; if(T.sell!==n){ T.sell=n; return draw(); }
+    const o=G.props[n].owner; G.players[o].bal+=DEEDS[n].price; G.props[n]={owner:null,level:0}; G.undo=null; T.sell=null; T.d=[[],[]]; log(`${pn(n)}: ${pName(o)} vende alla Banca`); S.cash(); save(); render(); return draw(); }
+  if(d.a==='go'){ const [a,b]=T.p;
+    if(a===b) return toast('Scegli due giocatori diversi');
+    if(!T.d[0].length&&!T.d[1].length&&!T.m[0]&&!T.m[1]) return toast('Lo scambio è vuoto');
+    if(T.m.some((v,k)=>v<0||v>G.players[T.p[k]].bal)) return toast('Soldi insufficienti');
+    T.ok=new Set(); tp.hidden=true; bar.hidden=false;
+    bar.textContent=`${pName(a)} e ${pName(b)}: mostrate le carte banca. Tocca qui per annullare`; render(); } };
+function done(){ const before=snapT(), [a,b]=T.p;
+  [0,1].forEach(k=>{ const from=T.p[k], to=T.p[1-k]; T.d[k].forEach(n=>G.props[n].owner=to); G.players[from].bal-=T.m[k]; G.players[to].bal+=T.m[k]; });
+  T.d.flat().forEach(n=>checkSet(n)); G.undo=null; back={before,after:snapT()};
+  log(`Scambio tra ${pName(a)} e ${pName(b)}`); S.cash(); toast('Scambio fatto'); close(); save(); render(); }
+const card=onCard;
+onCard=function(id,code){ if(!T) return card(id,code); if(!T.ok||id[0]!=='B') return;
+  const i=+id.slice(1)-1; if(!T.p.includes(i)||T.ok.has(i)) return; T.ok.add(i); S.ok(); if(T.ok.size===2) done(); else { toast(pName(i)+' ha confermato'); render(); } };
+const old=render;
+render=function(){ old(); const o=opts();
+  btn.hidden=!(G.phase==='play'&&o.trade); if(G.phase!=='play'&&T) close();
+  const L=$('#lcd');
+  if(T&&T.ok&&L) L.innerHTML=`<div class="big">CONFERMA SCAMBIO</div><div class="txt">Mostrate le due carte banca.</div>${T.p.map((i,k)=>`<div class="rl">${chip(i)} ${T.ok.has(i)?'✓ confermato':'in attesa della carta'}</div>`).join('')}`;
+  if(G.phase==='setup'&&L&&!L.querySelector('.opt')) L.insertAdjacentHTML('beforeend',`<div class="actions"><button class="act opt" data-o="trade">Scambi e gestione: ${o.trade?'SÌ':'NO'}</button><button class="act opt" data-o="last">Fine: ${o.last?'ultimo rimasto':'alla prima bancarotta'}</button></div>`); };
+document.addEventListener('click',e=>{ const b=e.target.closest('.opt'); if(!b||G.phase!=='setup') return; e.stopPropagation(); const o=opts(); o[b.dataset.o]=!o[b.dataset.o]; store.set('opts',o); save(); render(); },true);
+render();
+})();
+</script>
+</body>
+</html>
